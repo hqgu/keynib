@@ -1,4 +1,4 @@
-# 做 PPT、改论文、跑数据，不用再来回复制粘贴了：我们把大模型装进了 Office
+# 妙笔生花，我把大模型装进了你的 Office
 
 ![妙笔 Keynib](images/cover.png)
 
