@@ -430,4 +430,11 @@ export const EN: Record<string, string> = {
   "色盲友好": "Colorblind-safe",
   "灰阶（黑白打印）": "Grayscale (B&W print)",
   "其他要求（可选），如：分类变量的排序": "Other requirements (optional), e.g. category order",
+
+  // —— 自定义指令按钮 ——
+  "新建自定义指令": "New custom command",
+  "如：改成三线表": "e.g. Three-line table",
+  "如：把当前表格改成三线表，表头加粗，数字右对齐": "e.g. Turn the current table into a three-line table, bold header, numbers right-aligned",
+  "点击即执行（关闭则填入输入框，补充后再发送）": "Run on click (off: fill the input box so you can add details)",
+  "保存": "Save",
 };

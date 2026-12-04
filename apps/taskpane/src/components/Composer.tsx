@@ -19,6 +19,7 @@ import {
 import { ArrowUpFilled, Camera20Regular, CameraRegular, ChevronDownRegular, DismissRegular, DocumentRegular, SlashForward20Regular, StopFilled } from '@fluentui/react-icons';
 import { TextCursorIcon } from './icons';
 import { useToolStyles } from './toolbar';
+import { CustomCommandButton } from './CustomCommandButton';
 import { t } from '../i18n';
 import { filterCommands, slashQuery, type SlashCommand } from '../state/commands';
 import { updateSettings, useSettings } from '../state/settings';
@@ -190,15 +191,14 @@ export function Composer(p: Props) {
 
   return (
     <div className={s.root}>
-      {p.chips.length > 0 && (
-        <div className={s.chips}>
-          {p.chips.map((c) => (
-            <button key={c.id} className={s.chip} disabled={p.running} title={c.description} onClick={() => pick(c)}>
-              {c.name}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className={s.chips}>
+        {p.chips.map((c) => (
+          <button key={c.id} className={s.chip} disabled={p.running} title={c.description} onClick={() => pick(c)}>
+            {c.name}
+          </button>
+        ))}
+        <CustomCommandButton host={p.host} draft={p.input} disabled={p.running} />
+      </div>
 
       {menuItems && <SlashMenu items={menuItems} index={Math.min(menuIndex, Math.max(menuItems.length - 1, 0))} onHover={setMenuIndex} onPick={pick} />}
 
