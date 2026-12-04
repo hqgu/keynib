@@ -9,6 +9,7 @@
 # 不需要管理员权限，不安装任何程序。面板本身是托管在 GitHub Pages 上的网页。
 
 set -u
+# 注意：变量后紧跟中文时必须写成 ${var}。macOS 自带的 bash 3.2 在 UTF-8 下会把全角字符当作变量名的一部分（set -u 时直接报错退出）
 MANIFEST_URL="https://hqgu.github.io/keynib/manifest.xml"
 FILE="keynib.manifest.xml"
 APPS=("Powerpoint" "Word" "Excel")
@@ -44,7 +45,6 @@ for i in "${!APPS[@]}"; do
     fail+=("${NAMES[$i]}|$dir")
   fi
 done
-rm -f "$TMP"
 
 if ((${#ok[@]})); then
   echo "✓ 已安装到：${ok[*]}"
@@ -56,15 +56,20 @@ if ((${#fail[@]})); then
   echo ""
   echo "⚠ 以下程序因 macOS 隐私保护未能写入，需要手动拖入（约 30 秒）："
   echo "  macOS privacy protection blocked these; drag the file in manually:"
-  curl -fsSL "$MANIFEST_URL" -o "$HOME/Downloads/$FILE" && open -R "$HOME/Downloads/$FILE"
+  # 放在系统临时目录（"下载""桌面"等可能同样受隐私保护，终端无权写入）
+  DRAG_DIR="$(mktemp -d)"
+  cp "$TMP" "${DRAG_DIR}/${FILE}"
+  open -R "${DRAG_DIR}/${FILE}"
   for item in "${fail[@]}"; do
     name="${item%%|*}"
     dir="${item#*|}"
-    echo "  - $name：把「下载」里的 $FILE 按住 ⌥ 拖进刚打开的文件夹"
-    mkdir -p "$dir" 2>/dev/null
-    open "$dir" 2>/dev/null
+    echo "  - ${name}：把弹出的 Finder 窗口里的 ${FILE} 按住 ⌥（Option）拖进 ${name} 的文件夹"
+    echo "    ${name}: Option-drag ${FILE} into the ${name} folder that just opened"
+    open "$dir" 2>/dev/null || echo "    （无法自动打开，请在 Finder 按 ⇧⌘G 前往：${dir}）"
   done
+  echo "  拖完后完全退出（⌘Q）并重新打开这些程序。/ Then quit (⌘Q) and reopen them."
 fi
+rm -f "$TMP"
 
 if ((${#ok[@]} == 0 && ${#fail[@]} == 0)); then
   echo "没有找到 PowerPoint / Word / Excel。请先安装并至少打开一次 Microsoft Office。"
