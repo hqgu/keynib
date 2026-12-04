@@ -54,8 +54,15 @@ fi
 
 if ((${#fail[@]})); then
   echo ""
-  echo "⚠ 以下程序因 macOS 隐私保护未能写入，需要手动拖入（约 30 秒）："
-  echo "  macOS privacy protection blocked these; drag the file in manually:"
+  echo "⚠ macOS 隐私保护拦住了写入（终端无权访问这些程序的数据文件夹）。两种办法任选其一："
+  echo "  macOS privacy protection blocked access. Choose one:"
+  echo ""
+  echo "  【办法一·最省事】给「终端」开通「完全磁盘访问权限」，退出终端（⌘Q）重开后再运行一次本命令，全部自动安装。"
+  echo "  [Option 1] Grant Terminal Full Disk Access, quit (⌘Q) and reopen Terminal, then run this command again."
+  echo "  （已为你打开设置页面 / Settings page opened）"
+  open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles" 2>/dev/null
+  echo ""
+  echo "  【办法二·手动拖入，约 30 秒】/ [Option 2] Drag the file in manually:"
   # 放在系统临时目录（"下载""桌面"等可能同样受隐私保护，终端无权写入）
   DRAG_DIR="$(mktemp -d)"
   cp "$TMP" "${DRAG_DIR}/${FILE}"
