@@ -1,4 +1,4 @@
-# 妙笔生花，我把大模型装进了你的 Office
+# 妙笔生花，我把大模型装进了我的 Office
 
 ![妙笔 Keynib](images/cover.png)
 

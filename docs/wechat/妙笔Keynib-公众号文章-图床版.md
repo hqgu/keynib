@@ -1,4 +1,4 @@
-# 妙笔生花，我把大模型装进了你的 Office
+# 妙笔生花，我把大模型装进了我的 Office
 
 ![妙笔 Keynib](https://cdn.jsdelivr.net/gh/hqgu/keynib@fb47e13/docs/wechat/images/cover.png)
 
