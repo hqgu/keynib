@@ -15,12 +15,14 @@ import {
   Select,
   Spinner,
   Switch,
+  Tab,
+  TabList,
   Text,
   Textarea,
   tokens,
 } from '@fluentui/react-components';
-import { ArrowLeftRegular, ChevronRightRegular, EyeOffRegular, EyeRegular } from '@fluentui/react-icons';
-import { PROVIDER_PRESETS, friendlyError, guessVision, listModels, testConnection, type TestStep } from '@keynib/providers';
+import { AddRegular, ArrowLeftRegular, ChevronRightRegular, EyeOffRegular, EyeRegular } from '@fluentui/react-icons';
+import { PROVIDER_PRESETS, friendlyError, guessContextWindow, guessVision, listModels, testConnection, type TestStep } from '@keynib/providers';
 import {
   clearAllKeys,
   configCodeNeedsPassphrase,
@@ -39,36 +41,48 @@ import { ProfileSection } from './ProfileSection';
 import { copyText } from '../components/copy';
 import { m, t, type LangSetting } from '../i18n';
 import { CommandSection } from './CommandSection';
+import { ProviderLogo } from '../components/ProviderLogo';
 
 const useStyles = makeStyles({
-  root: { padding: '12px', display: 'flex', flexDirection: 'column', gap: '14px', overflowY: 'auto', height: '100%', boxSizing: 'border-box' },
+  shell: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 },
+  tabs: { padding: '2px 6px 0', borderBottom: `1px solid ${tokens.colorNeutralStroke2}`, flexShrink: 0 },
+  root: { padding: '12px', display: 'flex', flexDirection: 'column', gap: '16px', overflowY: 'auto', flex: 1, minHeight: 0, boxSizing: 'border-box' },
+  itemActive: { border: `1px solid ${tokens.colorBrandStroke2}`, backgroundColor: tokens.colorBrandBackground2 },
+  itemName: { fontSize: '13px', fontWeight: 600 },
+  chev: { color: tokens.colorNeutralForeground3, flexShrink: 0 },
+  rowBetween: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' },
+  grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(92px, 1fr))', gap: '8px' },
+  tile: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: '4px',
+    padding: '12px 4px 10px',
+    borderRadius: '10px',
+    border: `1px solid ${tokens.colorNeutralStroke2}`,
+    backgroundColor: tokens.colorNeutralBackground1,
+    cursor: 'pointer',
+    color: tokens.colorNeutralForeground1,
+    ':hover': { backgroundColor: tokens.colorNeutralBackground1Hover, border: `1px solid ${tokens.colorNeutralStroke1Hover}` },
+  },
+  tileName: { fontSize: '12px', fontWeight: 600, textAlign: 'center' },
+  tileSub: { fontSize: '10px', color: tokens.colorNeutralForeground3, textAlign: 'center' },
+  add: { alignSelf: 'flex-start' },
+  danger: { color: tokens.colorPaletteRedForeground1 },
   section: { display: 'flex', flexDirection: 'column', gap: '8px' },
   h: { fontSize: '13px', fontWeight: 600, color: tokens.colorNeutralForeground2 },
   item: {
     display: 'flex',
     alignItems: 'center',
     gap: '8px',
-    padding: '8px 10px',
-    borderRadius: '8px',
+    padding: '10px 12px',
+    borderRadius: '10px',
     border: `1px solid ${tokens.colorNeutralStroke2}`,
     backgroundColor: tokens.colorNeutralBackground1,
     cursor: 'pointer',
     textAlign: 'left',
     color: tokens.colorNeutralForeground1,
     ':hover': { backgroundColor: tokens.colorNeutralBackground1Hover },
-  },
-  mono: {
-    width: '28px',
-    height: '28px',
-    borderRadius: '6px',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontWeight: 700,
-    fontSize: '12px',
-    color: '#fff',
-    backgroundColor: '#1F6F68',
-    flexShrink: 0,
   },
   grow: { flex: 1, minWidth: 0 },
   sub: { fontSize: '11px', color: tokens.colorNeutralForeground3 },
@@ -83,91 +97,160 @@ declare const __BUILD_ID__: string;
 
 const ALL_IDS = [...PROVIDER_PRESETS.map((p) => p.id), CUSTOM_ID];
 
+type Tab = 'models' | 'commands' | 'general';
+
 export function SettingsView({ onOpenDiagnostics, welcome }: { onOpenDiagnostics: () => void; welcome?: boolean }) {
   const s = useStyles();
   const settings = useSettings();
   const [detail, setDetail] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>('models');
+  const [adding, setAdding] = useState(false);
 
-  if (detail) return <ProviderDetail id={detail} onBack={() => setDetail(null)} />;
+  if (detail)
+    return (
+      <ProviderDetail
+        id={detail}
+        onBack={() => {
+          setDetail(null);
+          setAdding(false);
+        }}
+      />
+    );
+
+  const configured = ALL_IDS.filter((id) => settings.providers[id]?.apiKey);
+  const available = ALL_IDS.filter((id) => !configured.includes(id));
+  const showGrid = adding || configured.length === 0;
 
   return (
-    <div className={s.root}>
-      {welcome && (
-        <MessageBar intent="info">
-          <MessageBarBody>
-            {t('欢迎使用妙笔！先选一家模型厂商并填入你自己的 API Key。已在其他 Office 程序里配置过？用下方"配置码"一键导入。')}
-          </MessageBarBody>
-        </MessageBar>
-      )}
+    <div className={s.shell}>
+      <TabList className={s.tabs} size="small" selectedValue={tab} onTabSelect={(_, d) => setTab(d.value as Tab)}>
+        <Tab value="models">{t('模型')}</Tab>
+        <Tab value="commands">{t('指令与规范')}</Tab>
+        <Tab value="general">{t('通用')}</Tab>
+      </TabList>
 
-      <div className={s.section}>
-        <span className={s.h}>{m('语言 / Language')}</span>
-        <Select value={settings.language} onChange={(_, d) => updateSettings({ language: d.value as LangSetting })}>
-          <option value="auto">{t('自动（跟随 Office）')}</option>
-          <option value="zh">{m('中文')}</option>
-          <option value="en">English</option>
-        </Select>
-      </div>
+      <div className={s.root}>
+        {tab === 'models' && (
+          <>
+            {welcome && (
+              <MessageBar intent="info">
+                <MessageBarBody>
+                  {t('欢迎使用妙笔！先选一家模型厂商并填入你自己的 API Key。已在其他 Office 程序里配置过？用"通用"页的"配置码"一键导入。')}
+                </MessageBarBody>
+              </MessageBar>
+            )}
 
-      <div className={s.section}>
-        <span className={s.h}>{t('模型与 Key')}</span>
-        {ALL_IDS.map((id) => {
-          const meta = providerMeta(id);
-          const cfg = settings.providers[id];
-          const configured = !!cfg?.apiKey && !!cfg.model;
-          return (
-            <button key={id} className={s.item} onClick={() => setDetail(id)}>
-              <span className={s.mono} aria-hidden>{meta.name.slice(0, 2)}</span>
-              <span className={s.grow}>
-                <div>{id === CUSTOM_ID && cfg?.name ? cfg.name : meta.name}</div>
-                <div className={s.sub}>{configured ? cfg!.model : t(meta.vendor)}</div>
-              </span>
-              {settings.activeProviderId === id && configured && <Badge color="brand">{t('使用中')}</Badge>}
-              {configured && settings.activeProviderId !== id && <Badge appearance="outline">{t('已配置')}</Badge>}
-              <ChevronRightRegular />
-            </button>
-          );
-        })}
-      </div>
+            {configured.length > 0 && (
+              <div className={s.section}>
+                <span className={s.h}>{t('已配置的服务')}</span>
+                {configured.map((id) => {
+                  const meta = providerMeta(id);
+                  const cfg = settings.providers[id]!;
+                  const isActive = settings.activeProviderId === id && !!cfg.model;
+                  return (
+                    <button key={id} className={`${s.item} ${isActive ? s.itemActive : ''}`} onClick={() => setDetail(id)}>
+                      <ProviderLogo id={id} size={32} />
+                      <span className={s.grow}>
+                        <div className={s.itemName}>{id === CUSTOM_ID && cfg.name ? cfg.name : meta.name}</div>
+                        <div className={s.sub}>{cfg.model || t('尚未选择模型')}</div>
+                      </span>
+                      {isActive && <Badge color="brand" shape="rounded">{t('使用中')}</Badge>}
+                      <ChevronRightRegular className={s.chev} />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
-      <ProfileSection />
+            {showGrid ? (
+              <div className={s.section}>
+                <div className={s.rowBetween}>
+                  <span className={s.h}>{configured.length ? t('添加服务') : t('选择一家服务开始')}</span>
+                  {configured.length > 0 && (
+                    <Button size="small" appearance="transparent" onClick={() => setAdding(false)}>
+                      {t('收起')}
+                    </Button>
+                  )}
+                </div>
+                <div className={s.grid}>
+                  {available.map((id) => {
+                    const meta = providerMeta(id);
+                    return (
+                      <button key={id} className={s.tile} onClick={() => setDetail(id)} title={meta.vendor}>
+                        <ProviderLogo id={id} size={36} />
+                        <span className={s.tileName}>{meta.name}</span>
+                        <span className={s.tileSub}>{t(meta.vendor)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              available.length > 0 && (
+                <Button className={s.add} appearance="secondary" icon={<AddRegular />} onClick={() => setAdding(true)}>
+                  {t('添加服务')}
+                </Button>
+              )
+            )}
+          </>
+        )}
 
-      <CommandSection />
+        {tab === 'commands' && (
+          <>
+            <ProfileSection />
+            <CommandSection />
+          </>
+        )}
 
-      <ConfigCodeSection />
+        {tab === 'general' && (
+          <>
+            <div className={s.section}>
+              <span className={s.h}>{m('语言 / Language')}</span>
+              <Select value={settings.language} onChange={(_, d) => updateSettings({ language: d.value as LangSetting })}>
+                <option value="auto">{t('自动（跟随 Office）')}</option>
+                <option value="zh">{m('中文')}</option>
+                <option value="en">English</option>
+              </Select>
+            </div>
 
-      <div className={s.section}>
-        <span className={s.h}>{t('隐私与安全')}</span>
-        <RadioGroup
-          value={settings.keyStorage}
-          onChange={(_, d) => updateSettings({ keyStorage: d.value as 'local' | 'session' })}
-        >
-          <Radio value="local" label={t('记住在本机（方便；无法防住本机恶意软件）')} />
-          <Radio value="session" label={t('仅本次使用（关闭面板即清除，每次需重新填写）')} />
-        </RadioGroup>
-        <Text size={200}>{t('你的文档内容和 Key 只从本机直接发往你选择的厂商，妙笔没有服务器，也不收集任何数据。')}</Text>
-        <Switch
-          checked={settings.pubmed}
-          onChange={(_, d) => updateSettings({ pubmed: d.checked })}
-          label={t('允许联网核对文献（PubMed）：只发送检索词（作者、期刊、年份、主题词），不发送文档内容')}
-        />
-        <div className={s.row}>
-          <ConfirmButton label={t('清除所有 Key')} onConfirm={clearAllKeys} />
-          <ConfirmButton label={t('清除会话历史')} onConfirm={() => clearSessions()} />
-        </div>
-      </div>
+            <ConfigCodeSection />
 
-      <div className={s.section}>
-        <span className={s.h}>{t('高级')}</span>
-        <Field label={t('单轮最多步数')}>
-          <Input
-            type="number"
-            value={String(settings.maxSteps)}
-            onChange={(_, d) => updateSettings({ maxSteps: Math.max(1, Math.min(100, Number(d.value) || 25)) })}
-          />
-        </Field>
-        <Link onClick={onOpenDiagnostics}>{t('诊断工具（环境、直连、往返测试）')}</Link>
-        <Text size={200}>{t('妙笔 Keynib v0.1.0（预览版）· MIT 开源')} · build {typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev'}</Text>
+            <div className={s.section}>
+              <span className={s.h}>{t('隐私与安全')}</span>
+              <RadioGroup
+                value={settings.keyStorage}
+                onChange={(_, d) => updateSettings({ keyStorage: d.value as 'local' | 'session' })}
+              >
+                <Radio value="local" label={t('记住在本机（方便；无法防住本机恶意软件）')} />
+                <Radio value="session" label={t('仅本次使用（关闭面板即清除，每次需重新填写）')} />
+              </RadioGroup>
+              <Text size={200}>{t('你的文档内容和 Key 只从本机直接发往你选择的厂商，妙笔没有服务器，也不收集任何数据。')}</Text>
+              <Switch
+                checked={settings.pubmed}
+                onChange={(_, d) => updateSettings({ pubmed: d.checked })}
+                label={t('允许联网核对文献（PubMed）：只发送检索词（作者、期刊、年份、主题词），不发送文档内容')}
+              />
+              <div className={s.row}>
+                <ConfirmButton label={t('清除所有 Key')} onConfirm={clearAllKeys} />
+                <ConfirmButton label={t('清除会话历史')} onConfirm={() => clearSessions()} />
+              </div>
+            </div>
+
+            <div className={s.section}>
+              <span className={s.h}>{t('高级')}</span>
+              <Field label={t('单轮最多步数')}>
+                <Input
+                  type="number"
+                  value={String(settings.maxSteps)}
+                  onChange={(_, d) => updateSettings({ maxSteps: Math.max(1, Math.min(100, Number(d.value) || 25)) })}
+                />
+              </Field>
+              <Link onClick={onOpenDiagnostics}>{t('诊断工具（环境、直连、往返测试）')}</Link>
+              <Text size={200}>{t('妙笔 Keynib v0.1.0（预览版）· MIT 开源')} · build {typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev'}</Text>
+              <Text size={100} className={s.sub}>{t('厂商名称与标志为各自所有者的商标，仅用于标明兼容的服务。')}</Text>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
@@ -210,8 +293,9 @@ function ProviderDetail({ id, onBack }: { id: string; onBack: () => void }) {
     <div className={s.root}>
       <div className={s.row}>
         <Button appearance="subtle" icon={<ArrowLeftRegular />} onClick={onBack} aria-label={t('返回')} />
-        <Text weight="semibold" size={400}>{meta.name}</Text>
-        <Text size={200}>{meta.vendor}</Text>
+        <ProviderLogo id={id} size={28} />
+        <Text weight="semibold" size={400}>{id === CUSTOM_ID && cfg.name ? cfg.name : meta.name}</Text>
+        <Text size={200} className={s.sub}>{t(meta.vendor)}</Text>
       </div>
 
       {id === CUSTOM_ID && (
@@ -288,6 +372,30 @@ function ProviderDetail({ id, onBack }: { id: string; onBack: () => void }) {
         label={t('模型支持看图（开启后可截图检查排版）')}
       />
 
+      {cfg.model && (
+        <Field
+          label={t('上下文上限（tokens）')}
+          hint={(() => {
+            const auto = cfg.contextWindows?.[cfg.model] || guessContextWindow(cfg.model);
+            return auto ? t('留空则用自动获取的 {n}', { n: auto.toLocaleString() }) : t('接口未提供，留空则只显示用量、不显示百分比');
+          })()}
+        >
+          <Input
+            type="number"
+            min={1000}
+            value={String(cfg.userContextWindows?.[cfg.model] ?? '')}
+            placeholder={String(cfg.contextWindows?.[cfg.model] || guessContextWindow(cfg.model) || '')}
+            onChange={(_, d) => {
+              const n = Math.round(Number(d.value));
+              const next = { ...(cfg.userContextWindows ?? {}) };
+              if (n > 0) next[cfg.model] = n;
+              else delete next[cfg.model];
+              updateProvider(id, { userContextWindows: next });
+            }}
+          />
+        </Field>
+      )}
+
       <div className={s.row}>
         <Button disabled={!cfg.apiKey || !cfg.model || testing} onClick={test} icon={testing ? <Spinner size="extra-tiny" /> : undefined}>
           {t('测试连接')}
@@ -317,6 +425,27 @@ function ProviderDetail({ id, onBack }: { id: string; onBack: () => void }) {
           {steps.length === 3 && steps[1].ok && !steps[2].ok && (
             <Text size={200} className={s.err}>{t('该模型无法调用工具，只能聊天，不能编辑文档。请换一个支持工具调用的模型。')}</Text>
           )}
+        </div>
+      )}
+
+      {settings.providers[id]?.apiKey && (
+        <div className={s.row}>
+          <ConfirmButton
+            label={t('移除此服务')}
+            onConfirm={() => {
+              updateSettings((st) => {
+                const providers = { ...st.providers };
+                delete providers[id];
+                return {
+                  ...st,
+                  providers,
+                  activeProviderId: st.activeProviderId === id ? null : st.activeProviderId,
+                  recentModels: st.recentModels.filter((r) => !r.startsWith(`${id}::`)),
+                };
+              });
+              onBack();
+            }}
+          />
         </div>
       )}
     </div>

@@ -2,6 +2,7 @@
 // docId：文档已保存时取 URL 的哈希；未保存的新文档归入"未保存的文档"
 
 import type { ChatMessage } from '@keynib/providers';
+import { m, t } from '../i18n';
 
 export interface Session {
   id: string;
@@ -15,6 +16,8 @@ export interface Session {
   updatedAt: number;
   messages: ChatMessage[]; // 存储时去掉图片，避免数据库膨胀
   usage: { inputTokens: number; outputTokens: number };
+  // 最近一次请求的上下文大小（输入 + 输出）与缓存命中，重新打开会话时显示
+  lastContext?: { tokens: number; input: number; cacheRead?: number };
 }
 
 const DB = 'keynib';
@@ -43,7 +46,7 @@ async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
 }
 
 function stripImages(messages: ChatMessage[]): ChatMessage[] {
-  return messages.map((m) => ('images' in m && m.images?.length ? { ...m, images: undefined, content: m.content + '\n[图片未保存]' } : m));
+  return messages.map((x) => ('images' in x && x.images?.length ? { ...x, images: undefined, content: x.content + m('\n[图片未保存]') } : x));
 }
 
 export async function saveSession(s: Session) {
@@ -65,7 +68,7 @@ export async function clearSessions() {
 
 export async function currentDoc(): Promise<{ docId: string; docName: string }> {
   const url = Office.context?.document?.url;
-  if (!url) return { docId: 'unsaved', docName: '未保存的文档' };
+  if (!url) return { docId: 'unsaved', docName: t('未保存的文档') };
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(url));
   const hex = [...new Uint8Array(digest)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
   const name = decodeURIComponent(url.split(/[\\/]/).pop() ?? url);
@@ -77,13 +80,13 @@ export function newSessionId() {
 }
 
 export function sessionToMarkdown(s: Session): string {
-  const lines = [`# ${s.title}`, '', `- 文档：${s.docName}`, `- 模型：${s.providerId} / ${s.model}`, `- 时间：${new Date(s.createdAt).toLocaleString()}`, ''];
+  const lines = [`# ${s.title}`, '', `- ${t('文档：')}${s.docName}`, `- ${t('模型：')}${s.providerId} / ${s.model}`, `- ${t('时间：')}${new Date(s.createdAt).toLocaleString()}`, ''];
   for (const m of s.messages) {
-    if (m.role === 'user') lines.push(`## 用户`, '', m.content, '');
+    if (m.role === 'user') lines.push(`## ${t('用户')}`, '', m.ui?.text ?? m.content, '');
     else if (m.role === 'assistant') {
-      if (m.content) lines.push(`## 妙笔`, '', m.content, '');
-      for (const c of m.toolCalls ?? []) lines.push(`- 工具 \`${c.name}\` ${c.arguments}`);
-    } else lines.push(`  - 结果：${m.content.slice(0, 200)}`);
+      if (m.content) lines.push(`## ${t('妙笔')}`, '', m.content, '');
+      for (const c of m.toolCalls ?? []) lines.push(`- ${t('工具')} \`${c.name}\` ${c.arguments}`);
+    } else lines.push(`  - ${t('结果：')}${m.content.slice(0, 200)}`);
   }
   return lines.join('\n');
 }

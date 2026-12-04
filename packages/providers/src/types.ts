@@ -13,9 +13,10 @@ export interface ToolCall {
   extra?: Record<string, unknown>;
 }
 
+// ts（时间戳）与 ui（界面显示用）只在本地使用；适配器逐字段转换，不会发给接口
 export type ChatMessage =
-  | { role: 'user'; content: string; images?: ImagePart[] }
-  | { role: 'assistant'; content: string; reasoning?: string; toolCalls?: ToolCall[] }
+  | { role: 'user'; content: string; images?: ImagePart[]; ts?: number; ui?: { text: string; chips: string[] } }
+  | { role: 'assistant'; content: string; reasoning?: string; toolCalls?: ToolCall[]; ts?: number }
   | { role: 'tool'; toolCallId: string; name: string; content: string; isError?: boolean; images?: ImagePart[] };
 
 // 工具定义：parameters 为 JSON Schema
@@ -26,12 +27,16 @@ export interface ToolSchema {
 }
 
 export interface Usage {
-  inputTokens?: number;
+  inputTokens?: number; // 本次请求的全部输入（含命中缓存的部分），即当前上下文大小
   outputTokens?: number;
+  cacheReadTokens?: number; // 其中命中缓存的输入
 }
+
+export type Effort = 'low' | 'medium' | 'high';
 
 export interface ChatRequest {
   model: string;
+  effort?: Effort; // 推理强度；省略 = 模型默认。不支持的模型自动去掉（见各适配器的回退）
   system: string;
   messages: ChatMessage[];
   tools?: ToolSchema[];

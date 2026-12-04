@@ -5,6 +5,7 @@ import {
   friendlyError,
   ProviderError,
   type ChatMessage,
+  type Effort,
   type ImagePart,
   type ProviderConnection,
   type ToolCall,
@@ -51,6 +52,7 @@ export interface AgentHooks {
 export interface AgentOptions {
   conn: ProviderConnection;
   model: string;
+  effort?: Effort; // 推理强度；省略 = 模型默认
   system: string;
   history: ChatMessage[]; // 已有对话（含本轮用户消息）
   tools: ToolDef[];
@@ -85,7 +87,7 @@ export async function runAgent(o: AgentOptions): Promise<AgentResult> {
     try {
       res = await chat(
         o.conn,
-        { model: o.model, system: o.system, messages: keepRecentImages([...o.history, ...added], 8), tools: schemas },
+        { model: o.model, effort: o.effort, system: o.system, messages: keepRecentImages([...o.history, ...added], 8), tools: schemas },
         { onText: hooks.onText, onReasoning: hooks.onReasoning },
         { signal: o.signal },
       );

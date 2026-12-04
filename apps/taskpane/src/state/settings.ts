@@ -2,7 +2,7 @@
 // Key 存储（v0.2 §8.1）：'local' 记住在本机（localStorage，防不住本机恶意软件）；'session' 仅存内存
 
 import { useSyncExternalStore } from 'react';
-import { PROVIDER_PRESETS, type Protocol } from '@keynib/providers';
+import { guessContextWindow, guessVision, PROVIDER_PRESETS, type Effort, type Protocol } from '@keynib/providers';
 import type { RunMode } from '@keynib/core';
 import { DEFAULT_PROFILE, type DeckProfile } from '../hosts/powerpoint/profile';
 import type { SlashCommand } from './commands';
@@ -18,6 +18,8 @@ export interface ProviderConfig {
   vision: boolean;
   name?: string; // 自定义端点的名称
   protocol?: Protocol; // 覆盖厂商默认协议（所选接口地址为 Anthropic 兼容，或自定义端点选择的格式）
+  userContextWindows?: Record<string, number>; // 用户填写的各模型上下文上限（tokens），优先于自动查询
+  contextWindows?: Record<string, number>; // 自动查询到的各模型上限（缓存；0 = 查过但接口没有提供）
 }
 
 export interface Settings {
@@ -31,6 +33,8 @@ export interface Settings {
   pubmed: boolean; // 允许联网到 PubMed 检索 / 核对文献（只发送检索词）
   customCommands: SlashCommand[]; // 自定义快捷指令
   language: LangSetting; // 界面语言：auto 跟随 Office
+  recentModels: string[]; // 最近用过的模型，"厂商id::模型"，输入区模型菜单置顶
+  effort: 'auto' | Effort; // 推理强度；auto = 不发送，用模型默认
 }
 
 export const CUSTOM_ID = 'custom';
@@ -47,6 +51,8 @@ const defaults: Settings = {
   pubmed: false,
   customCommands: [],
   language: 'auto',
+  recentModels: [],
+  effort: 'auto',
 };
 
 export function activeProfile(s: Settings): DeckProfile | null {
@@ -143,6 +149,33 @@ export function activeConnection(s: Settings) {
   const cfg = s.providers[id];
   if (!cfg?.apiKey || !cfg.model) return null;
   return { id, cfg, meta: providerMeta(id), conn: connectionOf(id, cfg) };
+}
+
+// 在输入区直接切换模型：设为当前，并记入"最近使用"（最多 5 个）
+export function selectModel(providerId: string, model: string) {
+  updateSettings((s) => ({
+    ...s,
+    activeProviderId: providerId,
+    providers: { ...s.providers, [providerId]: { ...(s.providers[providerId] ?? emptyConfig(providerId)), model, vision: guessVision(model) } },
+    recentModels: [`${providerId}::${model}`, ...s.recentModels.filter((x) => x !== `${providerId}::${model}`)].slice(0, 5),
+  }));
+}
+
+// 当前模型的上下文上限及来源：用户填写 > 接口查询 > 型号对照表
+export function contextLimit(cfg: ProviderConfig): { limit?: number; source?: 'user' | 'api' | 'table' } {
+  const user = cfg.userContextWindows?.[cfg.model];
+  if (user) return { limit: user, source: 'user' };
+  const api = cfg.contextWindows?.[cfg.model];
+  if (api) return { limit: api, source: 'api' };
+  const guess = guessContextWindow(cfg.model);
+  return guess ? { limit: guess, source: 'table' } : {};
+}
+
+// 已填 Key 的厂商（模型菜单只列这些）
+export function configuredProviders(s: Settings): { id: string; name: string; cfg: ProviderConfig }[] {
+  return Object.entries(s.providers)
+    .filter(([, c]) => c.apiKey)
+    .map(([id, cfg]) => ({ id, cfg, name: id === CUSTOM_ID && cfg.name ? cfg.name : providerMeta(id).name }));
 }
 
 export function connectionOf(id: string, cfg: ProviderConfig) {

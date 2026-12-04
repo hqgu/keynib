@@ -53,7 +53,7 @@ export function CommandSection() {
           <div className={s.row}>
             <span className={s.name}>
               /{c.name}
-              <span className={s.sub}>{c.autoSend ? t('直接执行') : t('填入后补充')}</span>
+              <span className={s.sub}>{c.autoSend ? t('直接执行') : t('填入后补充')}{c.chip ? ` · ${t('快捷按钮')}` : ''}</span>
             </span>
             <Button size="small" appearance="subtle" icon={<EditRegular />} aria-label={t('编辑')} onClick={() => setEditing(editing === c.id ? null : c.id)} />
             <Button size="small" appearance="subtle" icon={<DeleteRegular />} aria-label={t('删除')} onClick={() => remove(c.id)} />
@@ -85,6 +85,7 @@ function CommandEditor({ cmd: c, onChange }: { cmd: SlashCommand; onChange: (c: 
         <Textarea value={c.prompt} onChange={(_, d) => onChange({ ...c, prompt: d.value })} resize="vertical" textarea={{ rows: 4 }} />
       </Field>
       <Switch checked={c.autoSend} onChange={(_, d) => onChange({ ...c, autoSend: d.checked })} label={t('选中后直接执行（关闭则填入输入框，补充后再发送）')} />
+      <Switch checked={!!c.chip} onChange={(_, d) => onChange({ ...c, chip: d.checked })} label={t('显示为输入框上方的快捷按钮')} />
     </div>
   );
 }

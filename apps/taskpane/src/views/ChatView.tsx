@@ -1,11 +1,10 @@
-// 对话页：消息流 + 步骤时间线 + 确认卡片 + 本轮变更 + 输入区
+// 对话页：消息流 + 步骤时间线 + 确认卡片 + 本轮变更 + 输入区（Composer）
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Button, makeStyles, MessageBar, MessageBarBody, Select, Textarea, tokens } from '@fluentui/react-components';
-import { SendFilled, StopFilled } from '@fluentui/react-icons';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Button, makeStyles, MessageBar, MessageBarBody, tokens } from '@fluentui/react-components';
 import { pubmedTools, runAgent, type ToolDef } from '@keynib/core';
-import type { ChatMessage } from '@keynib/providers';
-import { activeConnection, activeProfile, getSettings, updateSettings, useSettings } from '../state/settings';
+import { fetchContextWindow, type ChatMessage, type Usage } from '@keynib/providers';
+import { activeConnection, activeProfile, contextLimit, getSettings, updateProvider, useSettings } from '../state/settings';
 import { currentDoc, newSessionId, saveSession, type Session } from '../state/sessions';
 import { PptChangeset } from '../hosts/powerpoint/changeset';
 import { WordRevisions } from '../hosts/word/revisions';
@@ -19,9 +18,11 @@ import { pptSystemPrompt } from '../hosts/powerpoint/prompt';
 import { ChangeCard, ConfirmCard, Reasoning, RevisionCard, StepList, type StepView } from '../components/Cards';
 import { Markdown } from '../components/Markdown';
 import { getLang, m, t } from '../i18n';
-import { SlashMenu } from '../components/SlashMenu';
-import { availableCommands, filterCommands, lintPrompt, slashQuery, type SlashCommand } from '../state/commands';
+import { availableCommands, chipCommands, filterCommands, type SlashCommand } from '../state/commands';
 import { currentHost } from '../probes/env';
+import { Composer } from '../components/Composer';
+import { MessageActions } from '../components/MessageActions';
+import { captureSelection, captureSlide, insertIntoWord, type Attachment } from '../hosts/attach';
 
 const useStyles = makeStyles({
   root: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 },
@@ -37,38 +38,20 @@ const useStyles = makeStyles({
     whiteSpace: 'pre-wrap',
     wordBreak: 'break-word',
   },
+  userChips: { display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: '4px', marginTop: '2px' },
+  userChip: { fontSize: '11px', color: tokens.colorNeutralForeground2, backgroundColor: tokens.colorNeutralBackground3, borderRadius: '4px', padding: '0 6px' },
   assistant: { margin: '4px 0', fontSize: '14px' },
-  composer: { borderTop: `1px solid ${tokens.colorNeutralStroke2}`, padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: '6px', position: 'relative' },
-  bar: { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' },
-  meta: { fontSize: '11px', color: tokens.colorNeutralForeground3, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   empty: { padding: '16px 4px', display: 'flex', flexDirection: 'column', gap: '8px' },
-  suggestion: {
-    textAlign: 'left',
-    border: `1px solid ${tokens.colorNeutralStroke2}`,
-    borderRadius: '8px',
-    padding: '8px 10px',
-    backgroundColor: tokens.colorNeutralBackground1,
-    cursor: 'pointer',
-    fontSize: '13px',
-    color: tokens.colorNeutralForeground1,
-    ':hover': { backgroundColor: tokens.colorNeutralBackground1Hover },
-  },
-  notice: { fontSize: '12px', color: tokens.colorNeutralForeground3, textAlign: 'center', margin: '6px 0' },
+  hello: { fontSize: '13px', color: tokens.colorNeutralForeground3, lineHeight: '20px' },
 });
-
-const pptSuggestions = () => [
-  t('按下面的大纲生成一套幻灯片，每个一级标题一页：') + '\n',
-  t('把所有幻灯片的正文统一为微软雅黑 20 号，标题 36 号加粗'),
-  t('检查当前这一页的排版问题并修正'),
-  t('在当前页后面插入一页三列对比表：方案 / 优点 / 缺点'),
-];
 
 interface Props {
   initialSession?: Session;
   onOpenSettings: () => void;
+  onState?: (st: { session: Session | null; running: boolean }) => void; // 顶栏的导出 / 删除需要
 }
 
-export function ChatView({ initialSession, onOpenSettings }: Props) {
+export function ChatView({ initialSession, onOpenSettings, onState }: Props) {
   const s = useStyles();
   const settings = useSettings();
   const active = activeConnection(settings);
@@ -87,8 +70,12 @@ export function ChatView({ initialSession, onOpenSettings }: Props) {
   const [changesets, setChangesets] = useState<Record<number, PptChangeset | WordRevisions | ExcelChangeset>>({});
   const [, force] = useState(0);
   const [input, setInput] = useState('');
-  const [menuIndex, setMenuIndex] = useState(0);
-  const [menuClosed, setMenuClosed] = useState(false); // Esc 关闭后，直到输入变化前不再弹出
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attaching, setAttaching] = useState(false);
+  const [docName, setDocName] = useState('');
+  const [lastCtx, setLastCtx] = useState<Session['lastContext']>(initialSession?.lastContext);
+  // 编辑上一条：先只填回输入框；真正发送时才撤销上一轮（用户反悔时文档不受影响）
+  const [pendingEdit, setPendingEdit] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   // 下一轮要告诉模型的事件（如用户撤销了某一轮）
@@ -98,6 +85,30 @@ export function ChatView({ initialSession, onOpenSettings }: Props) {
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
   }, [messages, live, steps, confirm]);
+
+  useEffect(() => {
+    currentDoc()
+      .then((d) => setDocName(d.docId === 'unsaved' ? t('未保存的文档') : d.docName))
+      .catch(() => setDocName(t('未保存的文档')));
+  }, []);
+
+  useEffect(() => {
+    onState?.({ session, running });
+  }, [session, running]);
+
+  // 当前模型的上下文上限：没查过就向接口查一次，结果缓存在设置里（0 = 接口没有提供）
+  useEffect(() => {
+    if (!active || active.cfg.contextWindows?.[active.cfg.model] !== undefined) return;
+    const { id, cfg, conn } = active;
+    const ctrl = new AbortController();
+    fetchContextWindow(conn, cfg.model, ctrl.signal).then((n) => {
+      if (ctrl.signal.aborted || n === undefined) return; // 请求失败不缓存，下次打开再查
+      updateProvider(id, { contextWindows: { ...(getSettings().providers[id]?.contextWindows ?? {}), [cfg.model]: n ?? 0 } });
+    });
+    return () => {
+      ctrl.abort();
+    };
+  }, [active?.id, active?.cfg.model]);
 
   // 最近一个有变更的轮次（只允许撤销它）
   const lastChangeTurn = useMemo(() => {
@@ -111,16 +122,35 @@ export function ChatView({ initialSession, onOpenSettings }: Props) {
     [settings.language],
   );
 
-  async function send(text: string): Promise<unknown> {
+  // base：在其之后追加（重新生成 / 编辑重发时为截掉最后一轮的历史）；userMsg：重新生成时沿用原消息（含附件）
+  async function send(text: string, opts: { base?: ChatMessage[]; userMsg?: ChatMessage; attach?: Attachment[] } = {}): Promise<unknown> {
     if (!text.trim() || running) return { error: running ? 'running' : 'empty' };
     if (!active) {
       onOpenSettings();
       return { error: 'no model' };
     }
     setError('');
+    if (pendingEdit && !opts.base) {
+      const base = await rewindLastTurn();
+      setPendingEdit(false);
+      if (!base) return { error: 'rewind' };
+      opts = { ...opts, base };
+    }
     setInput('');
-    const userMsg: ChatMessage = { role: 'user', content: text.trim() };
-    const history = [...messages, userMsg];
+    const att = opts.attach ?? [];
+    if (att.length) setAttachments([]);
+    const ctxText = att.filter((a) => a.text).map((a) => a.text).join('\n\n');
+    const images = att.flatMap((a) => (a.image ? [a.image] : []));
+    const userMsg: ChatMessage = opts.userMsg?.role === 'user'
+      ? { ...opts.userMsg, ts: Date.now() }
+      : {
+          role: 'user',
+          content: ctxText ? `${text.trim()}\n\n${m('【附加上下文】')}\n${ctxText}` : text.trim(),
+          ...(images.length ? { images } : {}),
+          ts: Date.now(),
+          ...(att.length ? { ui: { text: text.trim(), chips: att.map((a) => a.label) } } : {}),
+        };
+    const history = [...(opts.base ?? messages), userMsg];
     const turnIndex = history.length - 1;
     setMessages(history);
     setRunning(true);
@@ -181,12 +211,14 @@ export function ChatView({ initialSession, onOpenSettings }: Props) {
 
     let added: ChatMessage[] = [];
     const usage = { ...sess.usage };
+    let lastContext = sess.lastContext;
     setLive({ text: '', reasoning: '' });
     let result: Awaited<ReturnType<typeof runAgent>>;
     try {
       result = await runAgent({
       conn: active.conn,
       model: active.cfg.model,
+      effort: settings.effort === 'auto' ? undefined : settings.effort,
       system,
       history,
       tools,
@@ -223,9 +255,14 @@ export function ChatView({ initialSession, onOpenSettings }: Props) {
         beforeWrite: async (tool, args) => {
           if (cs instanceof PptChangeset && tool.targets) await cs.beforeWrite(tool.targets(args));
         },
-        onUsage: (u) => {
+        onUsage: (u: Usage) => {
           usage.inputTokens += u.inputTokens ?? 0;
           usage.outputTokens += u.outputTokens ?? 0;
+          // 上下文大小看最近一次请求（下一次请求会带上本次的输出），不是累计计费量
+          if (u.inputTokens) {
+            lastContext = { tokens: u.inputTokens + (u.outputTokens ?? 0), input: u.inputTokens, cacheRead: u.cacheReadTokens };
+            setLastCtx(lastContext);
+          }
         },
       },
     });
@@ -241,9 +278,10 @@ export function ChatView({ initialSession, onOpenSettings }: Props) {
     else if (result.error) setError(result.error);
     else if (result.stoppedBy === 'maxSteps') setError(t('已达到单轮最多 {n} 步，回复"继续"可接着做。', { n: settings.maxSteps }));
 
-    const finalMessages = [...history, ...result.messages];
+    const now = Date.now();
+    const finalMessages = [...history, ...result.messages.map((x) => (x.role === 'assistant' && !x.ts ? { ...x, ts: now } : x))];
     setMessages(finalMessages);
-    const saved = { ...sess, messages: finalMessages, usage, updatedAt: Date.now(), model: active.cfg.model, providerId: active.id };
+    const saved = { ...sess, messages: finalMessages, usage, lastContext, updatedAt: now, model: active.cfg.model, providerId: active.id };
     setSession(saved);
     saveSession(saved).catch(() => {});
     return {
@@ -277,9 +315,10 @@ export function ChatView({ initialSession, onOpenSettings }: Props) {
     });
   });
 
-  async function undoTurn(turnIndex: number) {
+  async function undoTurn(turnIndex: number, silent = false) {
     const cs = changesets[turnIndex];
     await cs.undo();
+    if (silent) return;
     const req = messages[turnIndex];
     const what = req?.role === 'user' ? `“${req.content.replace(/\s+/g, ' ').slice(0, 30)}”` : '';
     eventsRef.current.push(
@@ -296,6 +335,58 @@ export function ChatView({ initialSession, onOpenSettings }: Props) {
     setChangesets((c) => ({ ...c }));
   }
 
+  // 重新生成 / 编辑重发：只允许最后一轮。先撤销该轮未撤销的修改（Word 为拒绝修订），避免修改被重复执行；
+  // 再丢掉该轮及之后的变更记录（变更记录按轮次下标存放）
+  const lastUserIdx = useMemo(() => messages.map((x) => x.role).lastIndexOf('user'), [messages]);
+  async function rewindLastTurn(): Promise<ChatMessage[] | null> {
+    const u = lastUserIdx;
+    if (u < 0 || running) return null;
+    const cs = changesets[u];
+    try {
+      if (cs && !cs.isEmpty && !cs.undone) await undoTurn(u, true);
+    } catch (e: any) {
+      setError(`${t('无法撤销上一轮的修改，已取消：')}${e?.message ?? e}`);
+      return null;
+    }
+    setChangesets((c) => Object.fromEntries(Object.entries(c).filter(([k]) => Number(k) < u)));
+    const base = messages.slice(0, u);
+    setMessages(base);
+    return base;
+  }
+
+  async function regenerate() {
+    const msg = messages[lastUserIdx];
+    if (msg?.role !== 'user') return;
+    const base = await rewindLastTurn();
+    if (base) send(msg.ui?.text ?? msg.content, { base, userMsg: msg, attach: [] });
+  }
+
+  function editLast() {
+    const msg = messages[lastUserIdx];
+    if (msg?.role !== 'user') return;
+    setPendingEdit(true);
+    setInput(msg.ui?.text ?? msg.content);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }
+
+  // 清空输入框即取消编辑
+  useEffect(() => {
+    if (!input.trim()) setPendingEdit(false);
+  }, [input]);
+
+  async function attach(kind: 'selection' | 'screenshot') {
+    setAttaching(true);
+    try {
+      const a = kind === 'selection' ? await captureSelection(host) : await captureSlide();
+      setAttachments((list) => [...list.filter((x) => !(x.kind === a.kind && kind === 'screenshot')), a]);
+    } catch (e: any) {
+      setError(`${t('读取失败：')}${e?.message ?? e}`);
+    } finally {
+      setAttaching(false);
+      inputRef.current?.focus();
+    }
+  }
+
   function stop() {
     abortRef.current?.abort();
     if (confirm) {
@@ -309,13 +400,12 @@ export function ChatView({ initialSession, onOpenSettings }: Props) {
     () => availableCommands(settings.customCommands, { host, hasProfile: !!settings.activeProfileId, pubmed: settings.pubmed, lang: getLang() }),
     [settings.customCommands, settings.activeProfileId, settings.pubmed, settings.language, host],
   );
-  const query = slashQuery(input);
-  const menuItems = query !== null && !menuClosed ? filterCommands(commands, query) : null;
+  const chips = useMemo(() => chipCommands(commands, host), [commands, host]);
 
   function pickCommand(c: SlashCommand) {
-    setMenuIndex(0);
     if (c.autoSend) {
-      send(c.prompt);
+      send(c.prompt, { attach: attachments });
+      setAttachments([]);
       return;
     }
     setInput(c.prompt);
@@ -327,33 +417,6 @@ export function ChatView({ initialSession, onOpenSettings }: Props) {
     });
   }
 
-  function onKey(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (menuItems && !e.nativeEvent.isComposing) {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        const n = menuItems.length || 1;
-        setMenuIndex((i) => (i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n);
-        return;
-      }
-      if ((e.key === 'Enter' || e.key === 'Tab') && menuItems[menuIndex]) {
-        e.preventDefault();
-        pickCommand(menuItems[menuIndex]);
-        return;
-      }
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        setMenuClosed(true);
-        return;
-      }
-    }
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      send(input);
-    } else if (e.key === 'Escape' && running) {
-      stop();
-    }
-  }
-
   // 由 tool 消息还原步骤（加载历史会话时没有实时状态）
   const resultById = useMemo(() => {
     const m: Record<string, ChatMessage & { role: 'tool' }> = {};
@@ -361,11 +424,34 @@ export function ChatView({ initialSession, onOpenSettings }: Props) {
     return m;
   }, [messages]);
 
+  // 一轮的回答文字（复制 / 插入用）
+  const turnText = (u: number) => {
+    const out: string[] = [];
+    for (let j = u + 1; j < messages.length && messages[j].role !== 'user'; j++) {
+      const x = messages[j];
+      if (x.role === 'assistant' && x.content.trim()) out.push(x.content.trim());
+    }
+    return out.join('\n\n');
+  };
+
   const rendered = [];
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i];
     if (m.role === 'user') {
-      rendered.push(<div key={i} className={s.user}>{m.content}</div>);
+      const isLast = i === lastUserIdx;
+      rendered.push(
+        <div key={i}>
+          <div className={s.user}>{m.ui?.text ?? m.content}</div>
+          {m.ui?.chips.length ? (
+            <div className={s.userChips}>
+              {m.ui.chips.map((c, k) => (
+                <span key={k} className={s.userChip}>{c}</span>
+              ))}
+            </div>
+          ) : null}
+          <MessageActions ts={m.ts} text={m.ui?.text ?? m.content} align="right" onEdit={isLast && !running ? editLast : undefined} />
+        </div>,
+      );
     } else if (m.role === 'assistant') {
       const stepViews: StepView[] = (m.toolCalls ?? []).map((c) => {
         const r = resultById[c.id];
@@ -387,7 +473,7 @@ export function ChatView({ initialSession, onOpenSettings }: Props) {
         </div>,
       );
     }
-    // 一轮结束（下一条是 user 或到末尾且未运行）时显示变更卡片
+    // 一轮结束（下一条是 user 或到末尾且未运行）时显示变更卡片与操作行
     const isTurnEnd = messages[i + 1]?.role === 'user' || (i === messages.length - 1 && !running);
     if (isTurnEnd) {
       let start = i;
@@ -429,10 +515,47 @@ export function ChatView({ initialSession, onOpenSettings }: Props) {
           />,
         );
       }
+      if (messages[start]?.role === 'user' && i > start) {
+        const text = turnText(start);
+        const ts = [...messages.slice(start + 1, i + 1)].reverse().find((x): x is ChatMessage & { role: 'assistant' } => x.role === 'assistant' && !!x.ts)?.ts;
+        rendered.push(
+          <MessageActions
+            key={`act${start}`}
+            ts={ts}
+            text={text}
+            onInsert={
+              isWord && text && !running
+                ? async () => t('已插入 {n} 段（修订痕迹）', { n: await insertIntoWord(text) })
+                : undefined
+            }
+            onRegenerate={start === lastUserIdx && !running ? regenerate : undefined}
+          />,
+        );
+      }
     }
   }
 
   const totalTokens = (session?.usage.inputTokens ?? 0) + (session?.usage.outputTokens ?? 0);
+
+  // 上下文圆环：最近一次请求的大小 / 当前模型上限
+  const limit = active ? contextLimit(active.cfg) : {};
+  const contextInfo = lastCtx ? { ...lastCtx, limit: limit.limit, limitSource: limit.source } : undefined;
+
+  // 状态行
+  const runningStep = Object.values(steps).find((x) => x.status === 'running');
+  const status = !running
+    ? pendingEdit
+      ? t('正在编辑上一条：发送后会先撤销上一轮的修改再重新执行；清空输入框可取消')
+      : active
+      ? t('就绪')
+      : t('未配置模型')
+    : confirm
+      ? t('等待你确认')
+      : runningStep
+        ? t('正在执行：{step}', { step: runningStep.label })
+        : live?.text
+          ? t('正在回答…')
+          : t('正在思考…');
 
   return (
     <div className={s.root}>
@@ -444,7 +567,7 @@ export function ChatView({ initialSession, onOpenSettings }: Props) {
         )}
         {messages.length === 0 && (
           <div className={s.empty}>
-            {!active && (
+            {!active ? (
               <MessageBar intent="warning">
                 <MessageBarBody>
                   {t('还没有配置模型。')}
@@ -453,13 +576,17 @@ export function ChatView({ initialSession, onOpenSettings }: Props) {
                   </Button>
                 </MessageBarBody>
               </MessageBar>
+            ) : (
+              <div className={s.hello}>
+                {isPpt
+                  ? t('可以让妙笔生成、修改和检查幻灯片。点下方快捷按钮，或输入 / 查看全部指令。')
+                  : isWord
+                    ? t('可以让妙笔润色、检查和修改文档，所有修改都以修订痕迹呈现。点下方快捷按钮，或输入 / 查看全部指令。')
+                    : isExcel
+                      ? t('可以让妙笔做描述统计、分组比较和画图，结果放在新工作表。点下方快捷按钮，或输入 / 查看全部指令。')
+                      : t('输入问题开始对话。')}
+              </div>
             )}
-            {isPpt &&
-              pptSuggestions().map((t) => (
-                <button key={t} className={s.suggestion} onClick={() => setInput(t)}>
-                  {t.trim()}
-                </button>
-              ))}
           </div>
         )}
         {rendered}
@@ -469,7 +596,6 @@ export function ChatView({ initialSession, onOpenSettings }: Props) {
             {live.text && <Markdown text={live.text} />}
           </div>
         )}
-        {running && !live?.text && !confirm && <div className={s.notice}>{t('妙笔正在工作…')}</div>}
         {confirm && (
           <ConfirmCard
             description={confirm.description}
@@ -486,83 +612,37 @@ export function ChatView({ initialSession, onOpenSettings }: Props) {
         )}
       </div>
 
-      <div className={s.composer}>
-        {menuItems && <SlashMenu items={menuItems} index={Math.min(menuIndex, Math.max(menuItems.length - 1, 0))} onHover={setMenuIndex} onPick={pickCommand} />}
-        <Textarea
-          value={input}
-          onChange={(_, d) => {
-            setInput(d.value);
-            setMenuIndex(0);
-            setMenuClosed(false);
-          }}
-          onKeyDown={onKey}
-          placeholder={
-            isPpt
-              ? t('告诉妙笔要对幻灯片做什么… 输入 / 调出快捷指令')
-              : isWord
-                ? t('告诉妙笔要怎么改这篇文档… 输入 / 调出快捷指令')
-                : isExcel
-                  ? t('告诉妙笔要分析什么、画什么图… 输入 / 调出快捷指令')
-                  : t('输入问题… 输入 / 调出快捷指令')
-          }
-          resize="vertical"
-          textarea={{ rows: 3, ref: inputRef }}
-          aria-autocomplete="list"
-          aria-expanded={!!menuItems}
-        />
-        <div className={s.bar}>
-          <Button
-            size="small"
-            appearance="subtle"
-            aria-label={t('快捷指令')}
-            title={t('快捷指令')}
-            onClick={() => {
-              setInput('/');
-              setMenuIndex(0);
-              setMenuClosed(false);
-              requestAnimationFrame(() => inputRef.current?.focus());
-            }}
-          >
-            /
-          </Button>
-          <Select
-            size="small"
-            value={settings.mode}
-            onChange={(_, d) => updateSettings({ mode: d.value as 'auto' | 'confirm' })}
-            aria-label={t('执行模式')}
-          >
-            <option value="auto">{t('自动执行')}</option>
-            <option value="confirm">{t('每步确认')}</option>
-          </Select>
-          {isPpt && (
-            <Select
-              size="small"
-              value={settings.activeProfileId ?? ''}
-              onChange={(_, d) => updateSettings({ activeProfileId: d.value || null })}
-              aria-label={t('演示规范')}
-              title={t('演示规范：妙笔会按所选规范写作和检查')}
-            >
-              <option value="">{t('无规范')}</option>
-              {settings.profiles.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </Select>
-          )}
-          {isPpt && settings.activeProfileId && !running && (
-            <Button size="small" appearance="subtle" onClick={() => send(lintPrompt(settings.pubmed, getLang()))}>
-              {t('规范检查')}
-            </Button>
-          )}
-          <span className={s.meta}>{totalTokens > 0 ? `≈ ${(totalTokens / 1000).toFixed(1)}k tokens` : ''}</span>
-          {running ? (
-            <Button size="small" icon={<StopFilled />} onClick={stop}>{t('停止')}</Button>
-          ) : (
-            <Button size="small" appearance="primary" icon={<SendFilled />} disabled={!input.trim()} onClick={() => send(input)}>
-              {t('发送')}
-            </Button>
-          )}
-        </div>
-      </div>
+      <Composer
+        host={host}
+        input={input}
+        setInput={setInput}
+        inputRef={inputRef}
+        placeholder={
+          isPpt
+            ? t('告诉妙笔要对幻灯片做什么… 输入 / 调出快捷指令')
+            : isWord
+              ? t('告诉妙笔要怎么改这篇文档… 输入 / 调出快捷指令')
+              : isExcel
+                ? t('告诉妙笔要分析什么、画什么图… 输入 / 调出快捷指令')
+                : t('输入问题… 输入 / 调出快捷指令')
+        }
+        commands={commands}
+        chips={chips}
+        onCommand={pickCommand}
+        docName={docName}
+        attachments={attachments}
+        onAddSelection={() => attach('selection')}
+        onAddScreenshot={isPpt && active?.cfg.vision ? () => attach('screenshot') : undefined}
+        onRemoveAttachment={(id) => setAttachments((l) => l.filter((x) => x.id !== id))}
+        attaching={attaching}
+        running={running}
+        status={status}
+        totalTokens={totalTokens}
+        context={contextInfo}
+        onSend={() => send(input, { attach: attachments })}
+        onStop={stop}
+        onOpenSettings={onOpenSettings}
+      />
     </div>
   );
 }

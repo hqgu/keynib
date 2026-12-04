@@ -1,7 +1,7 @@
 // OpenAI Chat Completions 兼容协议适配器（OpenAI / xAI / DeepSeek / GLM / MiniMax / Gemini 兼容端点 / 自定义）
 
-import { fetchWithRetry, readSSE, type FetchOptions } from './http.ts';
-import type { ChatMessage, ChatRequest, ChatResult, ProviderConnection, StreamHandlers, ToolCall } from './types.ts';
+import { postWithOptional, readSSE, type FetchOptions } from './http.ts';
+import { type ChatMessage, type ChatRequest, type ChatResult, type ProviderConnection, type StreamHandlers, type ToolCall } from './types.ts';
 
 function dataUrl(img: { mediaType: string; data: string }) {
   return `data:${img.mediaType};base64,${img.data}`;
@@ -57,6 +57,10 @@ export function toOpenAIMessages(system: string, messages: ChatMessage[]): any[]
   return out;
 }
 
+// 不接受可选参数的端点 / 模型（本次运行内记住，避免每次多发一个失败请求）
+const noStreamOptions = new Set<string>();
+const noEffort = new Set<string>();
+
 export async function openaiChat(
   conn: ProviderConnection,
   req: ChatRequest,
@@ -67,6 +71,9 @@ export async function openaiChat(
     model: req.model,
     messages: toOpenAIMessages(req.system, req.messages),
     stream: true,
+    // 不加 stream_options，OpenAI 等流式响应不返回用量；reasoning_effort 为推理强度。两者都有端点不认识，见下方回退
+    stream_options: { include_usage: true },
+    ...(req.effort ? { reasoning_effort: req.effort } : {}),
     max_tokens: req.maxTokens,
     temperature: req.temperature,
   };
@@ -78,13 +85,15 @@ export async function openaiChat(
       return { type: 'function', function: { name: t.name, description: t.description, ...(hasParams ? { parameters: t.parameters } : {}) } };
     });
   }
-  const res = await fetchWithRetry(
-    conn.baseUrl.replace(/\/$/, '') + '/chat/completions',
-    {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', Authorization: `Bearer ${conn.apiKey}` },
-      body: JSON.stringify(body),
-    },
+  const base = conn.baseUrl.replace(/\/$/, '');
+  const res = await postWithOptional(
+    base + '/chat/completions',
+    { 'content-type': 'application/json', Authorization: `Bearer ${conn.apiKey}` },
+    body,
+    [
+      { field: 'reasoning_effort', unsupported: noEffort, key: `${conn.baseUrl}|${req.model}` },
+      { field: 'stream_options', unsupported: noStreamOptions, key: conn.baseUrl },
+    ],
     opts,
   );
   return parseOpenAIStream(readSSE(res, opts.signal), handlers);
@@ -152,8 +161,12 @@ export async function parseOpenAIStream(
     }
     if (chunk.error) throw new Error(chunk.error.message ?? '流式响应出错');
     if (chunk.usage) {
-      result.usage.inputTokens = chunk.usage.prompt_tokens ?? result.usage.inputTokens;
-      result.usage.outputTokens = chunk.usage.completion_tokens ?? result.usage.outputTokens;
+      const u = chunk.usage;
+      result.usage.inputTokens = u.prompt_tokens ?? result.usage.inputTokens;
+      result.usage.outputTokens = u.completion_tokens ?? result.usage.outputTokens;
+      // 缓存命中：OpenAI / Gemini 兼容端点为 prompt_tokens_details.cached_tokens，DeepSeek 为 prompt_cache_hit_tokens
+      const cached = u.prompt_tokens_details?.cached_tokens ?? u.prompt_cache_hit_tokens;
+      if (cached != null) result.usage.cacheReadTokens = cached;
     }
     const choice = chunk.choices?.[0];
     if (!choice) continue;

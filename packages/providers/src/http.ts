@@ -174,3 +174,34 @@ export async function* readSSE(
     }
   }
 }
+
+// 带"可选参数"的请求：遇到 400 时按顺序去掉一个可选参数重试；
+// 去掉后请求成功，才记入 unsupported（避免因其他原因的 400 误判）。
+export interface OptionalParam {
+  field: string;
+  unsupported: Set<string>;
+  key: string; // 记忆的粒度，如端点地址或 "端点|模型"
+}
+
+export async function postWithOptional(
+  url: string,
+  headers: Record<string, string>,
+  body: Record<string, unknown>,
+  optional: OptionalParam[],
+  opts: FetchOptions = {},
+): Promise<Response> {
+  for (const o of optional) if (o.unsupported.has(o.key)) delete body[o.field];
+  const removed: OptionalParam[] = [];
+  for (;;) {
+    try {
+      const res = await fetchWithRetry(url, { method: 'POST', headers, body: JSON.stringify(body) }, opts);
+      for (const o of removed) o.unsupported.add(o.key);
+      return res;
+    } catch (e) {
+      const next = optional.find((o) => o.field in body && body[o.field] !== undefined);
+      if (!(e instanceof ProviderError && e.kind === 'badRequest') || !next) throw e;
+      delete body[next.field];
+      removed.push(next);
+    }
+  }
+}

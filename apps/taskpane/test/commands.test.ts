@@ -51,3 +51,15 @@ test('规范检查指令随 PubMed 开关包含引用核对', () => {
   assert.match(lintPrompt(true), /verify_citation/);
   assert.doesNotMatch(lintPrompt(false), /verify_citation/);
 });
+
+test('快捷按钮：按宿主与前置条件筛选，自定义指令可勾选', async () => {
+  const { chipCommands } = await import('../src/state/commands.ts');
+  const names = (host: string, hasProfile = false, custom: any[] = []) =>
+    chipCommands(availableCommands(custom, { host, hasProfile, pubmed: false }), host).map((c) => c.name);
+  assert.deepEqual(names('PowerPoint'), ['按大纲生成', '检查排版', '小结页']);
+  assert.deepEqual(names('PowerPoint', true), ['按大纲生成', '检查排版', '小结页', '规范检查']);
+  assert.deepEqual(names('Word'), ['学术润色', '检查逻辑', '术语中英对照']);
+  assert.deepEqual(names('Excel'), ['描述统计', '分组比较', '画图', '数据透视']);
+  const mine = { id: 'x', name: '我的', aliases: [], description: '', prompt: 'p', autoSend: true, chip: true };
+  assert.deepEqual(names('Excel', false, [mine]).at(-1), '我的');
+});

@@ -1,6 +1,6 @@
 // Anthropic Messages 协议适配器（流式 + 工具调用）
 
-import { fetchWithRetry, readSSE, type FetchOptions } from './http.ts';
+import { postWithOptional, readSSE, type FetchOptions } from './http.ts';
 import type { ChatMessage, ChatRequest, ChatResult, ProviderConnection, StreamHandlers, ToolCall } from './types.ts';
 
 export function anthropicHeaders(apiKey: string): Record<string, string> {
@@ -63,13 +63,16 @@ function safeJson(s: string): unknown {
   }
 }
 
+// 不接受 output_config.effort 的模型（本次运行内记住）
+const noEffort = new Set<string>();
+
 export async function anthropicChat(
   conn: ProviderConnection,
   req: ChatRequest,
   handlers: StreamHandlers = {},
   opts: FetchOptions = {},
 ): Promise<ChatResult> {
-  const body = {
+  const body: Record<string, unknown> = {
     model: req.model,
     system: req.system,
     max_tokens: req.maxTokens ?? 8192,
@@ -79,10 +82,14 @@ export async function anthropicChat(
     tools: req.tools?.length
       ? req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }))
       : undefined,
+    // 推理强度（Claude 4.6 及以后；Sonnet 4.5 / Haiku 4.5 等较早模型会 400，自动去掉重试）
+    ...(req.effort ? { output_config: { effort: req.effort } } : {}),
   };
-  const res = await fetchWithRetry(
+  const res = await postWithOptional(
     conn.baseUrl.replace(/\/$/, '') + '/messages',
-    { method: 'POST', headers: anthropicHeaders(conn.apiKey), body: JSON.stringify(body) },
+    anthropicHeaders(conn.apiKey),
+    body,
+    [{ field: 'output_config', unsupported: noEffort, key: `${conn.baseUrl}|${req.model}` }],
     opts,
   );
   return parseAnthropicStream(readSSE(res, opts.signal), handlers);
@@ -103,9 +110,15 @@ export async function parseAnthropicStream(
       continue;
     }
     switch (ev.type) {
-      case 'message_start':
-        result.usage.inputTokens = ev.message?.usage?.input_tokens;
+      case 'message_start': {
+        // input_tokens 不含缓存部分：上下文大小 = 未缓存 + 读缓存 + 写缓存
+        const u = ev.message?.usage ?? {};
+        if (u.input_tokens != null) {
+          result.usage.inputTokens = u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
+          if (u.cache_read_input_tokens != null) result.usage.cacheReadTokens = u.cache_read_input_tokens;
+        }
         break;
+      }
       case 'content_block_start': {
         const cb = ev.content_block;
         if (cb.type === 'tool_use') {

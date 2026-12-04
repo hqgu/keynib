@@ -5,8 +5,8 @@ Bring-your-own-key AI assistant for PowerPoint, Word and Excel. Free and open so
 
 **安装 / Install：<https://hqgu.github.io/keynib/>** · [隐私说明 / Privacy](https://hqgu.github.io/keynib/privacy.html)
 
-> 测试版。Mac 桌面版已实测；网页版与 Windows 桌面版尚在测试中。
-> Preview. Tested on Mac desktop; Office on the web and Windows desktop are still being tested.
+> 测试版。Mac 桌面版与网页版（PowerPoint / Word / Excel）已实测；Windows 桌面版尚未实测。
+> Preview. Tested on Mac desktop and Office on the web; Windows desktop not yet tested.
 
 ## 功能
 
@@ -16,7 +16,7 @@ Bring-your-own-key AI assistant for PowerPoint, Word and Excel. Free and open so
 | Word | 学术润色、逻辑检查、插入段落 / 表格、批注 | 所有修改以**修订痕迹**呈现，只标出改动的词句；可按轮接受 / 拒绝 |
 | Excel | 数据画像、描述统计、分组比较、图表（含箱线图、直方图）、数据透视表 | 统计量全部写成 Excel 公式；结果放新工作表，撤销即删除；改原表需确认 |
 
-通用：`/` 快捷指令（可自定义）、PubMed 引用检索与核对（可选）、会话历史、配置码（在三个程序间同步设置）、中英双语界面。
+通用：快捷按钮与 `/` 快捷指令（可自定义）、输入区切换模型与推理强度、上下文占用与缓存命中显示、引用选区 / 附当前页截图、PubMed 引用检索与核对（可选）、会话历史与导出、配置码（在三个程序间同步设置）、中英双语界面。
 删除、覆盖原表等破坏性操作必须由用户在面板上确认。
 
 ## 支持的模型服务

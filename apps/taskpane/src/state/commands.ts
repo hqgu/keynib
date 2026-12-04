@@ -11,6 +11,7 @@ export interface SlashCommand {
   hosts?: string[]; // 仅在这些宿主显示；省略为全部
   requires?: 'profile' | 'pubmed';
   builtin?: boolean;
+  chip?: boolean | string[]; // 显示为输入区上方的快捷按钮；数组 = 只在这些宿主显示
 }
 
 export function lintPrompt(pubmed: boolean, lang: 'zh' | 'en' = 'zh'): string {
@@ -60,39 +61,44 @@ export function builtinCommands(opts: { pubmed: boolean; lang?: 'zh' | 'en' }): 
     return en ? { ...o, ...en, prompt: o.id === 'lint' ? lintPrompt(opts.pubmed, 'en') : en.prompt, builtin: true } : { ...o, builtin: true };
   };
   return [
-    c({ id: 'outline', name: '按大纲生成', aliases: ['dg', 'outline'], hosts: PPT, autoSend: false,
+    c({ id: 'outline', chip: true, name: '按大纲生成', aliases: ['dg', 'outline'], hosts: PPT, autoSend: false,
       description: '粘贴大纲，每个标题生成一页', prompt: '按下面的大纲生成幻灯片，每个一级标题一页，使用合适的版式：\n' }),
     c({ id: 'polish', name: '润色', aliases: ['rs', 'polish'], autoSend: true,
       description: `润色${SEL}的文字`, prompt: `润色${SEL}的文字：更准确、简洁、专业，保持原意和要点数量，不改格式。` }),
     c({ id: 'shorten', name: '精简', aliases: ['jj', 'short'], autoSend: true,
       description: '去掉冗余，压缩篇幅', prompt: `精简${SEL}：去掉冗余修饰和重复表达，保持专业准确和全部关键信息，不改格式。` }),
-    c({ id: 'academic', name: '学术润色', aliases: ['xs', 'academic'], hosts: WORD, autoSend: true,
+    c({ id: 'academic', chip: true, name: '学术润色', aliases: ['xs', 'academic'], hosts: WORD, autoSend: true,
       description: '按学术论文规范润色选中段落', prompt: `按学术论文写作规范润色${SEL}：术语准确统一、句式严谨、去口语化，中文用全角标点，数字与单位间保留空格；保留全部数据、统计量和引用，只做必要修改。` }),
-    c({ id: 'logic', name: '检查逻辑', aliases: ['lj', 'logic'], hosts: WORD, autoSend: true,
+    c({ id: 'logic', chip: true, name: '检查逻辑', aliases: ['lj', 'logic'], hosts: WORD, autoSend: true,
       description: '找出前后矛盾、数据不一致之处并批注', prompt: '通读全文，找出前后矛盾、数字或样本量不一致、术语不统一、结论与结果不符之处；不要直接改动，在相应位置用批注指出并给出修改建议，最后汇总列出。' }),
     c({ id: 'translate', name: '翻译', aliases: ['fy', 'translate'], autoSend: false,
       description: '中英互译选中内容', prompt: `把${SEL}翻译成英文（若原文是英文则译成中文），术语准确，直接替换原文。` }),
-    c({ id: 'terms', name: '术语中英对照', aliases: ['sy', 'terms'], autoSend: true,
+    c({ id: 'terms', chip: WORD, name: '术语中英对照', aliases: ['sy', 'terms'], autoSend: true,
       description: '专业术语首次出现补英文及缩写', prompt: '检查全文，专业术语首次出现时补充英文全称及缩写，如“随机对照试验（Randomized Controlled Trial, RCT）”。只加注释，不改其他内容。' }),
-    c({ id: 'layout', name: '检查排版', aliases: ['pb', 'layout'], hosts: PPT, autoSend: true,
+    c({ id: 'layout', chip: true, name: '检查排版', aliases: ['pb', 'layout'], hosts: PPT, autoSend: true,
       description: '检查当前页溢出、重叠、对齐并修正', prompt: '检查当前页的排版：文字溢出、元素重叠、对齐与留白，发现问题直接修正，最后说明改了什么。' }),
     c({ id: 'table', name: '加对比表', aliases: ['dbb', 'table'], hosts: PPT, autoSend: false,
       description: '在当前页后插入一页对比表', prompt: '在当前页后面插入一页对比表，比较：' }),
-    c({ id: 'summary', name: '小结页', aliases: ['xj', 'summary'], hosts: PPT, autoSend: true,
+    c({ id: 'summary', chip: true, name: '小结页', aliases: ['xj', 'summary'], hosts: PPT, autoSend: true,
       description: '根据全部内容生成一页小结', prompt: '通读整套幻灯片，在最后追加一页“小结”，用 3–5 条要点概括核心内容。' }),
-    c({ id: 'describe', name: '描述统计', aliases: ['ms', 'describe', 'stats'], hosts: XL, autoSend: true,
+    c({ id: 'describe', chip: true, name: '描述统计', aliases: ['ms', 'describe', 'stats'], hosts: XL, autoSend: true,
       description: '对当前数据做描述统计（公式计算）', prompt: '对当前数据做描述统计：数值变量报告 n、缺失、均数 ± 标准差、中位数（四分位数）、最小 / 最大值，分类变量报告频数与百分比；结果放到新建的“描述统计”表，全部用公式计算。' }),
-    c({ id: 'compare', name: '分组比较', aliases: ['fz', 'compare', 'group'], hosts: XL, autoSend: false,
+    c({ id: 'compare', chip: true, name: '分组比较', aliases: ['fz', 'compare', 'group'], hosts: XL, autoSend: false,
       description: '按分组变量比较各指标', prompt: '按以下分组变量比较各指标（新建结果表，公式计算，并画分组箱线图）：' }),
-    c({ id: 'chart', name: '画图', aliases: ['ht', 'chart', 'plot'], hosts: XL, autoSend: false,
+    c({ id: 'chart', chip: true, name: '画图', aliases: ['ht', 'chart', 'plot'], hosts: XL, autoSend: false,
       description: '为指定变量画合适的图', prompt: '为以下变量画合适的图（放在新建结果表，写清标题和坐标轴单位）：' }),
-    c({ id: 'pivot', name: '数据透视', aliases: ['ts', 'pivot'], hosts: XL, autoSend: false,
+    c({ id: 'pivot', chip: true, name: '数据透视', aliases: ['ts', 'pivot'], hosts: XL, autoSend: false,
       description: '按指定字段生成数据透视表', prompt: '生成数据透视表：行 = ，值 = （平均值 / 计数）' }),
-    c({ id: 'lint', name: '规范检查', aliases: ['gf', 'lint', 'check'], hosts: PPT, autoSend: true, requires: 'profile',
+    c({ id: 'lint', chip: true, name: '规范检查', aliases: ['gf', 'lint', 'check'], hosts: PPT, autoSend: true, requires: 'profile',
       description: '按演示规范检查并修正格式', prompt: lintPrompt(opts.pubmed) }),
     c({ id: 'cite', name: '核对引用', aliases: ['hd', 'cite', 'verify'], autoSend: true, requires: 'pubmed',
       description: '在 PubMed 逐条核对已有引用', prompt: '找出文档中所有文献引用，逐条用 verify_citation 核对：写法有误的按 PubMed 更正，查不到的标注“[待核实]”并列出，不要替换成别的文献。' }),
   ];
+}
+
+// 快捷按钮：可用指令中标了 chip 的，按出现顺序
+export function chipCommands(list: SlashCommand[], host: string): SlashCommand[] {
+  return list.filter((c) => (Array.isArray(c.chip) ? c.chip.includes(host) : c.chip));
 }
 
 // 合并内置与自定义（同名时自定义覆盖），按宿主和前置条件过滤
