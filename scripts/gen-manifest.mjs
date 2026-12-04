@@ -11,6 +11,7 @@ const TARGETS = [
     support: 'https://localhost:3000/taskpane.html',
     nameZh: '妙笔 Keynib (Dev)',
     nameEn: 'Keynib (Dev)',
+    suffix: ' (Dev)', // 功能区按钮也带上，免得与正式版的按钮同名分不清
   },
   {
     file: 'manifest/manifest.prod.xml',
@@ -19,6 +20,7 @@ const TARGETS = [
     support: 'https://hqgu.github.io/keynib/',
     nameZh: '妙笔 Keynib',
     nameEn: 'Keynib',
+    suffix: '',
   },
 ];
 
@@ -110,11 +112,11 @@ ${['Presentation', 'Document', 'Workbook'].map(hostBlock).join('\n')}
         <bt:String id="GetStarted.Title" DefaultValue="妙笔 Keynib 已就绪">
           <bt:Override Locale="en-US" Value="Keynib is ready"/>
         </bt:String>
-        <bt:String id="Group.Label" DefaultValue="妙笔">
-          <bt:Override Locale="en-US" Value="Keynib"/>
+        <bt:String id="Group.Label" DefaultValue="妙笔${t.suffix}">
+          <bt:Override Locale="en-US" Value="Keynib${t.suffix}"/>
         </bt:String>
-        <bt:String id="Button.Label" DefaultValue="妙笔助手">
-          <bt:Override Locale="en-US" Value="Keynib"/>
+        <bt:String id="Button.Label" DefaultValue="妙笔助手${t.suffix}">
+          <bt:Override Locale="en-US" Value="Keynib${t.suffix}"/>
         </bt:String>
       </bt:ShortStrings>
       <bt:LongStrings>

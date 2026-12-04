@@ -158,11 +158,11 @@
         <bt:String id="GetStarted.Title" DefaultValue="妙笔 Keynib 已就绪">
           <bt:Override Locale="en-US" Value="Keynib is ready"/>
         </bt:String>
-        <bt:String id="Group.Label" DefaultValue="妙笔">
-          <bt:Override Locale="en-US" Value="Keynib"/>
+        <bt:String id="Group.Label" DefaultValue="妙笔 (Dev)">
+          <bt:Override Locale="en-US" Value="Keynib (Dev)"/>
         </bt:String>
-        <bt:String id="Button.Label" DefaultValue="妙笔助手">
-          <bt:Override Locale="en-US" Value="Keynib"/>
+        <bt:String id="Button.Label" DefaultValue="妙笔助手 (Dev)">
+          <bt:Override Locale="en-US" Value="Keynib (Dev)"/>
         </bt:String>
       </bt:ShortStrings>
       <bt:LongStrings>

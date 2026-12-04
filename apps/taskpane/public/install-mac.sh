@@ -39,7 +39,8 @@ for i in "${!APPS[@]}"; do
     continue # 没装这个程序（或从未打开过）
   fi
   dir="$container/Data/Documents/wef"
-  if mkdir -p "$dir" 2>/dev/null && cp "$TMP" "$dir/$FILE" 2>/dev/null; then
+  # chmod 644：mktemp 建的临时文件是 600，复制时会带过去；与 Office 自带清单保持一致
+  if mkdir -p "$dir" 2>/dev/null && cp "$TMP" "$dir/$FILE" 2>/dev/null && chmod 644 "$dir/$FILE" 2>/dev/null; then
     ok+=("${NAMES[$i]}")
   else
     fail+=("${NAMES[$i]}|$dir")
@@ -65,7 +66,7 @@ if ((${#fail[@]})); then
   echo "  【办法二·手动拖入，约 30 秒】/ [Option 2] Drag the file in manually:"
   # 放在系统临时目录（"下载""桌面"等可能同样受隐私保护，终端无权写入）
   DRAG_DIR="$(mktemp -d)"
-  cp "$TMP" "${DRAG_DIR}/${FILE}"
+  cp "$TMP" "${DRAG_DIR}/${FILE}" && chmod 644 "${DRAG_DIR}/${FILE}"
   open -R "${DRAG_DIR}/${FILE}"
   for item in "${fail[@]}"; do
     name="${item%%|*}"
