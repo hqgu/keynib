@@ -24,6 +24,57 @@ export interface PubmedRecord {
   title: string;
   doi?: string;
   shortCite: string; // 学术短引：Muller CJ. Int J Epidemiol. 2014; 43 (3): 962-970.
+  authors?: string[]; // 全部作者，PubMed 写法，如 ["Muller CJ", "MacLehose RF"]
+  fullJournal?: string; // 期刊全称（APA 用）
+}
+
+export type RefStyle = 'gbt7714' | 'vancouver' | 'apa';
+
+// "962-970" → "962-70"（Vancouver / NLM 的页码写法）
+export function compressPages(p: string): string {
+  const m = /^(\d+)-(\d+)$/.exec(p);
+  if (!m || m[1].length !== m[2].length) return p;
+  let i = 0;
+  while (i < m[1].length - 1 && m[1][i] === m[2][i]) i++;
+  return `${m[1]}-${m[2].slice(i)}`;
+}
+
+// "Muller CJ" → { surname: "Muller", initials: "CJ" }；团体作者（无缩写）原样
+function splitAuthor(a: string): { surname: string; initials: string } {
+  const m = /^(.+?) ([A-Z]{1,4})$/.exec(a.trim());
+  return m ? { surname: m[1], initials: m[2] } : { surname: a.trim(), initials: '' };
+}
+
+// 按指定格式生成文末参考文献条目（由 PubMed 字段确定性生成，不交给模型拼写）
+export function formatReference(r: PubmedRecord, style: RefStyle): string {
+  const authors = r.authors?.length ? r.authors : [r.firstAuthor].filter(Boolean);
+  const issue = r.issue ? `(${r.issue})` : '';
+  if (style === 'gbt7714') {
+    // GB/T 7714-2015：作者姓在前、名缩写以空格分隔；超过 3 位列前 3 位加 ", et al"；文献类型标识 [J]
+    const names = authors.slice(0, 3).map((a) => {
+      const { surname, initials } = splitAuthor(a);
+      return initials ? `${surname} ${initials.split('').join(' ')}` : surname;
+    });
+    const who = names.join(', ') + (authors.length > 3 ? ', et al' : '');
+    const pages = r.pages ? `: ${r.pages}` : '';
+    const doi = r.doi ? ` DOI: ${r.doi}.` : '';
+    return `${who}. ${r.title}[J]. ${r.journal}, ${r.year}, ${r.volume}${issue}${pages}.${doi}`;
+  }
+  if (style === 'vancouver') {
+    // Vancouver（ICMJE / NLM）：最多列 6 位，超过列前 6 位加 "et al."；页码压缩
+    const who = authors.slice(0, 6).join(', ') + (authors.length > 6 ? ', et al' : '');
+    const pages = r.pages ? `:${compressPages(r.pages)}` : '';
+    return `${who}. ${r.title}. ${r.journal}. ${r.year};${r.volume}${issue}${pages}.`;
+  }
+  // APA 第 7 版：最多列 20 位；"姓, 名缩写."；最后一位前加 "&"；期刊用全称；附 DOI 链接
+  const list = authors.slice(0, 20).map((a) => {
+    const { surname, initials } = splitAuthor(a);
+    return initials ? `${surname}, ${initials.split('').map((c) => `${c}.`).join(' ')}` : surname;
+  });
+  const who = list.length > 1 ? `${list.slice(0, -1).join(', ')}, & ${list[list.length - 1]}` : list[0] ?? '';
+  const pages = r.pages ? `, ${r.pages.replace('-', '–')}` : '';
+  const doi = r.doi ? ` https://doi.org/${r.doi}` : '';
+  return `${who} (${r.year}). ${r.title}. ${r.fullJournal || r.journal}, ${r.volume}${issue}${pages}.${doi}`;
 }
 
 // "962-70" → "962-970"；"144-6" → "144-146"；"c332"、"e123" 原样
@@ -100,6 +151,8 @@ export async function esummary(ids: string[]): Promise<PubmedRecord[]> {
       pages: expandPages(d.pages ?? ''),
       title: String(d.title ?? '').replace(/\.$/, ''),
       doi: (d.articleids ?? []).find((a: any) => a.idtype === 'doi')?.value,
+      authors: (d.authors ?? []).filter((a: any) => a?.name).map((a: any) => String(a.name)),
+      fullJournal: d.fulljournalname ?? '',
     };
     out.push({ ...base, shortCite: formatShortCite(base) });
   }
@@ -149,14 +202,20 @@ export async function searchPubmed(query: string, max = 5): Promise<PubmedRecord
 
 // —— 工具定义（宿主无关，PPT / Word 共用） ——
 
-export function pubmedTools(): ToolDef[] {
+// refStyle：Word 写作规范选定的文末参考文献格式；提供时检索结果附带按该格式排好的 reference
+export function pubmedTools(opts: { refStyle?: RefStyle } = {}): ToolDef[] {
+  const { refStyle } = opts;
   return [
     {
       name: 'pubmed_search',
       label: '检索 PubMed',
       permission: 'R',
       description:
-        '在 PubMed 检索文献，返回 PMID、标题和已排好的学术短引 shortCite。query 支持 PubMed 语法，如 "allocation concealment[ti] AND randomized" 或 "Schulz KF[au] AND 2002[dp]"。需要引用文献时先检索，并原样使用返回的 shortCite。',
+        '在 PubMed 检索文献，返回 PMID、标题和已排好的学术短引 shortCite' +
+        (refStyle ? '，以及按文档规范排好的文末参考文献条目 reference' : '') +
+        '。query 支持 PubMed 语法，如 "allocation concealment[ti] AND randomized" 或 "Schulz KF[au] AND 2002[dp]"。需要引用文献时先检索，并原样使用返回的 ' +
+        (refStyle ? 'shortCite（简短标注）或 reference（文末参考文献表）' : 'shortCite') +
+        '，不要自行改写。',
       parameters: {
         type: 'object',
         properties: { query: { type: 'string' }, max: { type: 'integer', description: '返回条数，默认 5，最多 10' } },
@@ -165,7 +224,9 @@ export function pubmedTools(): ToolDef[] {
       run: async ({ query, max }: { query: string; max?: number }) => {
         const recs = await searchPubmed(query, max ?? 5);
         return {
-          text: JSON.stringify(recs.map(({ pmid, title, shortCite, doi }) => ({ pmid, title, shortCite, doi }))),
+          text: JSON.stringify(
+            recs.map((r) => ({ pmid: r.pmid, title: r.title, shortCite: r.shortCite, doi: r.doi, ...(refStyle ? { reference: formatReference(r, refStyle) } : {}) })),
+          ),
           summary: L(`「${query.slice(0, 30)}」${recs.length} 篇`, `"${query.slice(0, 30)}": ${recs.length} results`),
         };
       },

@@ -16,8 +16,9 @@ import {
   tokens,
   Tooltip,
 } from '@fluentui/react-components';
-import { ArrowUpFilled, CameraRegular, ChevronDownRegular, DismissRegular, DocumentRegular, StopFilled } from '@fluentui/react-icons';
+import { ArrowUpFilled, Camera20Regular, CameraRegular, ChevronDownRegular, DismissRegular, DocumentRegular, SlashForward20Regular, StopFilled } from '@fluentui/react-icons';
 import { TextCursorIcon } from './icons';
+import { useToolStyles } from './toolbar';
 import { t } from '../i18n';
 import { filterCommands, slashQuery, type SlashCommand } from '../state/commands';
 import { updateSettings, useSettings } from '../state/settings';
@@ -98,19 +99,7 @@ const useStyles = makeStyles({
   },
   bar: { display: 'flex', alignItems: 'center', gap: '2px', minWidth: 0 },
   spacer: { flex: 1 },
-  effort: {
-    border: 'none',
-    background: 'transparent',
-    padding: '2px 4px',
-    borderRadius: '4px',
-    fontSize: '12px',
-    color: tokens.colorNeutralForeground3,
-    cursor: 'pointer',
-    whiteSpace: 'nowrap',
-    ':hover': { backgroundColor: tokens.colorNeutralBackground1Hover, color: tokens.colorNeutralForeground1 },
-  },
-  effortNote: { fontSize: '11px', color: tokens.colorNeutralForeground3, padding: '2px 8px 4px' },
-  round: { minWidth: '28px', width: '28px', height: '28px', marginLeft: '4px' },
+  round: { minWidth: '28px', width: '28px', height: '28px', marginLeft: '2px' },
   status: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', fontSize: '11px', color: tokens.colorNeutralForeground3, padding: '0 4px' },
   statusText: { display: 'inline-flex', alignItems: 'center', gap: '4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
 });
@@ -141,6 +130,7 @@ interface Props {
 
 export function Composer(p: Props) {
   const s = useStyles();
+  const ts = useToolStyles();
   const settings = useSettings();
   const isPpt = p.host === 'PowerPoint';
   const [menuIndex, setMenuIndex] = useState(0);
@@ -190,8 +180,13 @@ export function Composer(p: Props) {
   }
 
   const effortLabel = { auto: t('自动'), low: t('低'), medium: t('中'), high: t('高') };
+  const isWord = p.host === 'Word';
+  const isExcel = p.host === 'Excel';
   const profile = settings.profiles.find((x) => x.id === settings.activeProfileId);
-  const modeLabel = (settings.mode === 'auto' ? t('自动执行') : t('每步确认')) + (isPpt && profile ? ` · ${profile.name}` : '');
+  const ruleOn = isWord ? settings.writing.enabled : isExcel ? settings.analysis.enabled : false;
+  const modeLabel =
+    (settings.mode === 'auto' ? t('自动执行') : t('每步确认')) +
+    (isPpt && profile ? ` · ${profile.name}` : (isWord || isExcel) && ruleOn ? ` · ${isWord ? t('写作规范') : t('分析规范')}` : '');
 
   return (
     <div className={s.root}>
@@ -210,10 +205,14 @@ export function Composer(p: Props) {
       <div className={s.card}>
         <div className={s.top}>
           <Menu
-            checkedValues={{ mode: [settings.mode], profile: [settings.activeProfileId ?? ''] }}
+            checkedValues={{ mode: [settings.mode], profile: [settings.activeProfileId ?? ''], rule: [ruleOn ? 'on' : 'off'] }}
             onCheckedValueChange={(_, d) => {
               if (d.name === 'mode') updateSettings({ mode: d.checkedItems[0] as 'auto' | 'confirm' });
               if (d.name === 'profile') updateSettings({ activeProfileId: d.checkedItems[0] || null });
+              if (d.name === 'rule') {
+                const enabled = d.checkedItems[0] === 'on';
+                updateSettings((st) => (isWord ? { ...st, writing: { ...st.writing, enabled } } : { ...st, analysis: { ...st.analysis, enabled } }));
+              }
             }}
           >
             <MenuTrigger disableButtonEnhancement>
@@ -229,6 +228,16 @@ export function Composer(p: Props) {
                   <MenuItemRadio name="mode" value="auto" secondaryContent={t('可撤销的操作直接执行')}>{t('自动执行')}</MenuItemRadio>
                   <MenuItemRadio name="mode" value="confirm" secondaryContent={t('每次修改前先问我')}>{t('每步确认')}</MenuItemRadio>
                 </MenuGroup>
+                {(isWord || isExcel) && (
+                  <>
+                    <MenuDivider />
+                    <MenuGroup>
+                      <MenuGroupHeader>{isWord ? t('写作规范') : t('分析规范')}</MenuGroupHeader>
+                      <MenuItemRadio name="rule" value="on">{t('使用')}</MenuItemRadio>
+                      <MenuItemRadio name="rule" value="off">{t('不使用')}</MenuItemRadio>
+                    </MenuGroup>
+                  </>
+                )}
                 {isPpt && (
                   <>
                     <MenuDivider />
@@ -278,9 +287,8 @@ export function Composer(p: Props) {
 
         <div className={s.bar}>
           <Tooltip content={t('快捷指令')} relationship="label">
-            <Button
-              size="small"
-              appearance="subtle"
+            <button
+              className={`${ts.tool} ${ts.icon}`}
               onClick={() => {
                 p.setInput('/');
                 setMenuIndex(0);
@@ -288,15 +296,19 @@ export function Composer(p: Props) {
                 requestAnimationFrame(() => p.inputRef.current?.focus());
               }}
             >
-              /
-            </Button>
+              <SlashForward20Regular />
+            </button>
           </Tooltip>
           <Tooltip content={t('引用当前选区')} relationship="label">
-            <Button size="small" appearance="subtle" icon={<TextCursorIcon />} disabled={p.attaching} onClick={p.onAddSelection} />
+            <button className={`${ts.tool} ${ts.icon}`} disabled={p.attaching} onClick={p.onAddSelection}>
+              <TextCursorIcon />
+            </button>
           </Tooltip>
           {p.onAddScreenshot && (
             <Tooltip content={t('附上当前页截图')} relationship="label">
-              <Button size="small" appearance="subtle" icon={<CameraRegular />} disabled={p.attaching} onClick={p.onAddScreenshot} />
+              <button className={`${ts.tool} ${ts.icon}`} disabled={p.attaching} onClick={p.onAddScreenshot}>
+                <Camera20Regular />
+              </button>
             </Tooltip>
           )}
           <ModelPicker onOpenSettings={p.onOpenSettings} disabled={p.running} />
@@ -305,7 +317,7 @@ export function Composer(p: Props) {
             onCheckedValueChange={(_, d) => updateSettings({ effort: d.checkedItems[0] as typeof settings.effort })}
           >
             <MenuTrigger disableButtonEnhancement>
-              <button className={s.effort} title={t('推理强度')} disabled={p.running}>
+              <button className={ts.tool} title={t('推理强度')} disabled={p.running}>
                 {effortLabel[settings.effort]}
               </button>
             </MenuTrigger>
@@ -313,13 +325,11 @@ export function Composer(p: Props) {
               <MenuList>
                 <MenuGroup>
                   <MenuGroupHeader>{t('推理强度')}</MenuGroupHeader>
-                  <MenuItemRadio name="effort" value="auto" secondaryContent={t('用模型默认')}>{t('自动')}</MenuItemRadio>
-                  <MenuItemRadio name="effort" value="low" secondaryContent={t('更快、更省')}>{t('低')}</MenuItemRadio>
+                  <MenuItemRadio name="effort" value="auto">{t('自动')}</MenuItemRadio>
+                  <MenuItemRadio name="effort" value="low">{t('低')}</MenuItemRadio>
                   <MenuItemRadio name="effort" value="medium">{t('中')}</MenuItemRadio>
-                  <MenuItemRadio name="effort" value="high" secondaryContent={t('想得更深')}>{t('高')}</MenuItemRadio>
+                  <MenuItemRadio name="effort" value="high">{t('高')}</MenuItemRadio>
                 </MenuGroup>
-                <MenuDivider />
-                <div className={s.effortNote}>{t('模型不支持时自动忽略')}</div>
               </MenuList>
             </MenuPopover>
           </Menu>

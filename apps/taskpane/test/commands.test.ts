@@ -63,3 +63,26 @@ test('快捷按钮：按宿主与前置条件筛选，自定义指令可勾选',
   const mine = { id: 'x', name: '我的', aliases: [], description: '', prompt: 'p', autoSend: true, chip: true };
   assert.deepEqual(names('Excel', false, [mine]).at(-1), '我的');
 });
+
+test('Word 规范检查：启用写作规范时出现在快捷按钮；显示偏好可隐藏或取消快捷按钮', async () => {
+  const { chipCommands } = await import('../src/state/commands.ts');
+  const names = (o: any) => chipCommands(availableCommands([], { host: 'Word', pubmed: false, ...o }), 'Word').map((c) => c.name);
+  assert.deepEqual(names({ hasProfile: false }), ['学术润色', '检查逻辑', '术语中英对照']);
+  assert.deepEqual(names({ hasProfile: true }), ['学术润色', '检查逻辑', '术语中英对照', '规范检查']);
+  assert.deepEqual(names({ hasProfile: true, prefs: { logic: { chip: false } } }), ['学术润色', '术语中英对照', '规范检查']);
+  assert.deepEqual(names({ hasProfile: true, prefs: { polish: { chip: true } } }), ['润色', '学术润色', '检查逻辑', '术语中英对照', '规范检查']);
+  const menu = availableCommands([], { host: 'Word', hasProfile: true, pubmed: false, prefs: { translate: { hidden: true } } }).map((c) => c.id);
+  assert.ok(!menu.includes('translate'), '隐藏后不出现在菜单');
+  const all = availableCommands([], { host: 'Word', hasProfile: false, pubmed: false, prefs: { translate: { hidden: true } }, includeUnavailable: true }).map((c) => c.id);
+  assert.ok(all.includes('translate') && all.includes('wlint') && all.includes('cite'), '设置页列出全部');
+  assert.ok(!all.includes('lint'), 'PPT 专用指令不出现在 Word');
+});
+
+test('自定义指令按适用程序筛选；同名覆盖只在适用的程序生效', () => {
+  const mine = { id: 'x', name: '润色', aliases: [], description: '', prompt: 'p', autoSend: true, hosts: ['Excel'] };
+  const word = availableCommands([mine], { host: 'Word', hasProfile: false, pubmed: false });
+  assert.equal(word.find((c) => c.name === '润色')?.builtin, true, 'Word 中仍是内置润色');
+  const excel = availableCommands([mine], { host: 'Excel', hasProfile: false, pubmed: false });
+  assert.equal(excel.filter((c) => c.name === '润色').length, 1);
+  assert.equal(excel.find((c) => c.name === '润色')?.builtin, undefined);
+});

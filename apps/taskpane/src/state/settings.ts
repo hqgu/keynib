@@ -4,7 +4,9 @@
 import { useSyncExternalStore } from 'react';
 import { guessContextWindow, guessVision, PROVIDER_PRESETS, type Effort, type Protocol } from '@keynib/providers';
 import type { RunMode } from '@keynib/core';
-import { DEFAULT_PROFILE, type DeckProfile } from '../hosts/powerpoint/profile';
+import { DEFAULT_PROFILE, normalizeDeckProfile, type DeckProfile } from '../hosts/powerpoint/profile';
+import { DEFAULT_WRITING, normalizeWriting, type WritingProfile } from '../hosts/word/profile';
+import { DEFAULT_ANALYSIS, normalizeAnalysis, type AnalysisProfile } from '../hosts/excel/profile';
 import type { SlashCommand } from './commands';
 import { resolveLang, setLang, t, type LangSetting } from '../i18n';
 import { setProviderLang } from '@keynib/providers';
@@ -35,6 +37,20 @@ export interface Settings {
   language: LangSetting; // 界面语言：auto 跟随 Office
   recentModels: string[]; // 最近用过的模型，"厂商id::模型"，输入区模型菜单置顶
   effort: 'auto' | Effort; // 推理强度；auto = 不发送，用模型默认
+  writing: WritingProfile; // Word 写作规范
+  analysis: AnalysisProfile; // Excel 分析规范
+  commandPrefs: Record<string, { chip?: boolean; hidden?: boolean }>; // 内置指令的显示偏好（按指令 id）
+}
+
+// 补齐新字段、迁移旧默认（加载本地设置与导入配置码时都要经过这里；可重复执行）
+export function normalizeSettings(s: Settings): Settings {
+  const profiles = (s.profiles?.length ? s.profiles : [DEFAULT_PROFILE]).map((p) => normalizeDeckProfile(p));
+  return { ...s, profiles, writing: normalizeWriting(s.writing), analysis: normalizeAnalysis(s.analysis), commandPrefs: s.commandPrefs ?? {} };
+}
+
+// 当前程序是否启用了规范（"规范检查"指令的前提）
+export function hostHasProfile(s: Settings, host: string): boolean {
+  return host === 'PowerPoint' ? !!s.activeProfileId : host === 'Word' ? s.writing.enabled : host === 'Excel' ? s.analysis.enabled : false;
 }
 
 export const CUSTOM_ID = 'custom';
@@ -53,6 +69,9 @@ const defaults: Settings = {
   language: 'auto',
   recentModels: [],
   effort: 'auto',
+  writing: DEFAULT_WRITING,
+  analysis: DEFAULT_ANALYSIS,
+  commandPrefs: {},
 };
 
 export function activeProfile(s: Settings): DeckProfile | null {
@@ -73,11 +92,11 @@ export function emptyConfig(id: string): ProviderConfig {
 function load(): Settings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return { ...defaults, ...JSON.parse(raw) };
+    if (raw) return normalizeSettings({ ...defaults, ...JSON.parse(raw) });
   } catch {
     /* 存储不可用时用默认值 */
   }
-  return structuredClone(defaults);
+  return normalizeSettings(structuredClone(defaults));
 }
 
 let state: Settings = load();
@@ -242,7 +261,7 @@ export async function importConfigCode(code: string, passphrase?: string): Promi
   }
   const incoming = JSON.parse(json) as Settings;
   // 合并：导入的非空 Key 覆盖本地，空 Key 保留本地已有的
-  updateSettings((s) => ({
+  updateSettings((s) => normalizeSettings({
     ...s,
     ...incoming,
     providers: Object.fromEntries(

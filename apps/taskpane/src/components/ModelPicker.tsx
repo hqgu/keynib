@@ -6,24 +6,9 @@ import { CheckmarkRegular, ChevronDownRegular, SearchRegular, SettingsRegular } 
 import { t } from '../i18n';
 import { configuredProviders, selectModel, useSettings } from '../state/settings';
 import { ProviderLogo } from './ProviderLogo';
+import { useToolStyles } from './toolbar';
 
 const useStyles = makeStyles({
-  trigger: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: '4px',
-    minWidth: 0,
-    maxWidth: '160px',
-    border: 'none',
-    background: 'transparent',
-    padding: '2px 4px',
-    borderRadius: '4px',
-    fontSize: '12px',
-    fontWeight: 600,
-    color: tokens.colorNeutralForeground1,
-    cursor: 'pointer',
-    ':hover': { backgroundColor: tokens.colorNeutralBackground1Hover },
-  },
   name: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   surface: { padding: '6px', width: '260px', maxWidth: '90vw' },
   list: { maxHeight: '260px', overflowY: 'auto', marginTop: '6px' },
@@ -51,6 +36,7 @@ const useStyles = makeStyles({
 
 export function ModelPicker({ onOpenSettings, disabled }: { onOpenSettings: () => void; disabled?: boolean }) {
   const s = useStyles();
+  const ts = useToolStyles();
   const settings = useSettings();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -90,9 +76,9 @@ export function ModelPicker({ onOpenSettings, disabled }: { onOpenSettings: () =
   return (
     <Popover open={open} onOpenChange={(_, d) => setOpen(d.open)} positioning="above-start" trapFocus>
       <PopoverTrigger disableButtonEnhancement>
-        <button className={s.trigger} disabled={disabled} title={activeModel ? `${nameOf(activeId!)} · ${activeModel}` : t('选择模型')}>
+        <button className={`${ts.tool} ${ts.text}`} disabled={disabled} title={activeModel ? `${nameOf(activeId!)} · ${activeModel}` : t('选择模型')}>
           {activeId && activeModel && <ProviderLogo id={activeId} size={16} />}
-          <span className={s.name}>{activeModel || t('选择模型')}</span>
+          <span className={ts.label}>{activeModel || t('选择模型')}</span>
           <ChevronDownRegular fontSize={12} />
         </button>
       </PopoverTrigger>

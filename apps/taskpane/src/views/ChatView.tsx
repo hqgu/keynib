@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, makeStyles, MessageBar, MessageBarBody, tokens } from '@fluentui/react-components';
 import { pubmedTools, runAgent, type ToolDef } from '@keynib/core';
 import { fetchContextWindow, type ChatMessage, type Usage } from '@keynib/providers';
-import { activeConnection, activeProfile, contextLimit, getSettings, updateProvider, useSettings } from '../state/settings';
+import { activeConnection, activeProfile, contextLimit, getSettings, hostHasProfile, updateProvider, useSettings } from '../state/settings';
 import { currentDoc, newSessionId, saveSession, type Session } from '../state/sessions';
 import { PptChangeset } from '../hosts/powerpoint/changeset';
 import { WordRevisions } from '../hosts/word/revisions';
@@ -187,15 +187,15 @@ export function ChatView({ initialSession, onOpenSettings, onState }: Props) {
     } else if (isExcel) {
       const xl = new ExcelChangeset();
       cs = xl;
-      tools = createExcelTools(() => xl);
+      tools = createExcelTools(() => xl, () => getSettings().analysis);
       const ctx = await excelContext().catch(() => m('（无法读取工作簿概况）'));
-      system = excelSystemPrompt(ctx, eventsRef.current);
+      system = excelSystemPrompt(ctx, eventsRef.current, settings.analysis);
       eventsRef.current = [];
     } else if (isWord) {
       tools = createWordTools();
-      if (settings.pubmed) tools = [...tools, ...pubmedTools()];
+      if (settings.pubmed) tools = [...tools, ...pubmedTools({ refStyle: settings.writing.enabled ? settings.writing.refStyle : undefined })];
       const ctx = await wordContext().catch(() => m('（无法读取文档概况）'));
-      system = wordSystemPrompt(ctx, eventsRef.current, settings.pubmed);
+      system = wordSystemPrompt(ctx, eventsRef.current, settings.pubmed, settings.writing);
       eventsRef.current = [];
       const rev = new WordRevisions();
       try {
@@ -397,8 +397,15 @@ export function ChatView({ initialSession, onOpenSettings, onState }: Props) {
 
   // "/" 快捷指令
   const commands = useMemo(
-    () => availableCommands(settings.customCommands, { host, hasProfile: !!settings.activeProfileId, pubmed: settings.pubmed, lang: getLang() }),
-    [settings.customCommands, settings.activeProfileId, settings.pubmed, settings.language, host],
+    () =>
+      availableCommands(settings.customCommands, {
+        host,
+        hasProfile: hostHasProfile(settings, host),
+        pubmed: settings.pubmed,
+        lang: getLang(),
+        prefs: settings.commandPrefs,
+      }),
+    [settings.customCommands, settings.activeProfileId, settings.writing, settings.analysis, settings.commandPrefs, settings.pubmed, settings.language, host],
   );
   const chips = useMemo(() => chipCommands(commands, host), [commands, host]);
 

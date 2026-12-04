@@ -14,6 +14,9 @@ export interface SlashCommand {
   chip?: boolean | string[]; // 显示为输入区上方的快捷按钮；数组 = 只在这些宿主显示
 }
 
+export const WORD_LINT_PROMPT =
+  '按当前写作规范检查全文：引用标注与文末参考文献格式、术语首次出现的中英文对照、标点与空格。格式问题直接修改（以修订呈现）；涉及内容取舍的用批注提出；不要改写本身没有问题的句子。最后汇总改了什么。';
+
 export function lintPrompt(pubmed: boolean, lang: 'zh' | 'en' = 'zh'): string {
   if (lang === 'en') {
     return (
@@ -52,6 +55,7 @@ const EN_CMDS: Record<string, { name: string; description: string; prompt: strin
   chart: { name: 'Chart', description: 'Draw a suitable chart for given variables', prompt: 'Draw suitable charts for the following variables (on a new results sheet, with clear titles and axis units): ' },
   pivot: { name: 'Pivot table', description: 'Create a pivot table for given fields', prompt: 'Create a pivot table: rows = , values = (average / count)' },
   lint: { name: 'Style check', description: 'Check and fix formatting against the style profile', prompt: '' },
+  wlint: { name: 'Style check', description: 'Check and fix the document against the writing profile', prompt: 'Check the whole document against the current writing profile: citation markers and reference list format, bilingual terms at first mention, punctuation and spacing. Fix formatting problems directly (as tracked changes); raise content decisions as comments; do not rewrite sentences that have no problem. Then summarize what you changed.' },
   cite: { name: 'Verify citations', description: 'Verify existing citations on PubMed', prompt: 'Find all citations in the document and verify each with verify_citation: correct wrong ones per PubMed; mark ones that cannot be found as "[to verify]" and list them—do not replace them with other papers.' },
 };
 
@@ -91,6 +95,8 @@ export function builtinCommands(opts: { pubmed: boolean; lang?: 'zh' | 'en' }): 
       description: '按指定字段生成数据透视表', prompt: '生成数据透视表：行 = ，值 = （平均值 / 计数）' }),
     c({ id: 'lint', chip: true, name: '规范检查', aliases: ['gf', 'lint', 'check'], hosts: PPT, autoSend: true, requires: 'profile',
       description: '按演示规范检查并修正格式', prompt: lintPrompt(opts.pubmed) }),
+    c({ id: 'wlint', name: '规范检查', aliases: ['gf', 'lint', 'check'], hosts: WORD, chip: WORD, autoSend: true, requires: 'profile',
+      description: '按写作规范检查并修正全文', prompt: WORD_LINT_PROMPT }),
     c({ id: 'cite', name: '核对引用', aliases: ['hd', 'cite', 'verify'], autoSend: true, requires: 'pubmed',
       description: '在 PubMed 逐条核对已有引用', prompt: '找出文档中所有文献引用，逐条用 verify_citation 核对：写法有误的按 PubMed 更正，查不到的标注“[待核实]”并列出，不要替换成别的文献。' }),
   ];
@@ -102,16 +108,31 @@ export function chipCommands(list: SlashCommand[], host: string): SlashCommand[]
 }
 
 // 合并内置与自定义（同名时自定义覆盖），按宿主和前置条件过滤
+// prefs：内置指令的显示偏好（chip 覆盖是否显示为快捷按钮；hidden 从菜单与快捷按钮中隐藏）
+// includeUnavailable：设置页列出全部（含隐藏、前提未满足的），菜单与快捷按钮不传
 export function availableCommands(
   custom: SlashCommand[],
-  ctx: { host: string; hasProfile: boolean; pubmed: boolean; lang?: 'zh' | 'en' },
+  ctx: {
+    host: string;
+    hasProfile: boolean;
+    pubmed: boolean;
+    lang?: 'zh' | 'en';
+    prefs?: Record<string, { chip?: boolean; hidden?: boolean }>;
+    includeUnavailable?: boolean;
+  },
 ): SlashCommand[] {
-  const custNames = new Set(custom.map((c) => c.name));
-  return [...builtinCommands({ pubmed: ctx.pubmed, lang: ctx.lang }).filter((b) => !custNames.has(b.name)), ...custom].filter(
+  const custNames = new Set(custom.filter((c) => !c.hosts?.length || c.hosts.includes(ctx.host)).map((c) => c.name));
+  const builtins = builtinCommands({ pubmed: ctx.pubmed, lang: ctx.lang })
+    .filter((b) => !custNames.has(b.name))
+    .map((b) => {
+      const p = ctx.prefs?.[b.id];
+      return p?.chip === undefined ? b : { ...b, chip: p.chip ? (Array.isArray(b.chip) ? b.chip : true) : false };
+    });
+  return [...builtins, ...custom].filter(
     (c) =>
       (!c.hosts?.length || c.hosts.includes(ctx.host)) &&
-      (c.requires !== 'profile' || ctx.hasProfile) &&
-      (c.requires !== 'pubmed' || ctx.pubmed),
+      (ctx.includeUnavailable ||
+        (!(c.builtin && ctx.prefs?.[c.id]?.hidden) && (c.requires !== 'profile' || ctx.hasProfile) && (c.requires !== 'pubmed' || ctx.pubmed))),
   );
 }
 

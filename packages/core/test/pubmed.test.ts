@@ -1,7 +1,7 @@
 // PubMed 核对单元测试（假 fetch，不联网）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { expandPages, formatShortCite, parseShortCite, verifyCitation } from '../src/pubmed.ts';
+import { compressPages, expandPages, formatReference, formatShortCite, parseShortCite, verifyCitation, type PubmedRecord } from '../src/pubmed.ts';
 
 test('页码展开', () => {
   assert.equal(expandPages('962-70'), '962-970');
@@ -63,4 +63,26 @@ test('核对：查不到 → not_found，并给出候选', async () => {
   const r = await verifyCitation('Gupta SK. Perspect Clin Res. 2011; 9 (9): 999-1000.');
   assert.equal(r.status, 'not_found');
   assert.equal(r.candidates?.length, 1);
+});
+
+test('文末参考文献：GB/T 7714-2015 / Vancouver / APA 由 PubMed 字段确定性生成', () => {
+  const r: PubmedRecord = {
+    pmid: '1', firstAuthor: 'Schulz KF', journal: 'Lancet', fullJournal: 'Lancet (London, England)', year: '2002', volume: '359', issue: '9306',
+    pages: '614-618', title: 'Allocation concealment in randomised trials', doi: '10.1016/S0140-6736(02)07750-4', shortCite: '',
+    authors: ['Schulz KF', 'Grimes DA', 'Altman DG', 'Moher D'],
+  };
+  assert.equal(
+    formatReference(r, 'gbt7714'),
+    'Schulz K F, Grimes D A, Altman D G, et al. Allocation concealment in randomised trials[J]. Lancet, 2002, 359(9306): 614-618. DOI: 10.1016/S0140-6736(02)07750-4.',
+  );
+  assert.equal(formatReference(r, 'vancouver'), 'Schulz KF, Grimes DA, Altman DG, Moher D. Allocation concealment in randomised trials. Lancet. 2002;359(9306):614-8.');
+  assert.equal(
+    formatReference(r, 'apa'),
+    'Schulz, K. F., Grimes, D. A., Altman, D. G., & Moher, D. (2002). Allocation concealment in randomised trials. Lancet (London, England), 359(9306), 614–618. https://doi.org/10.1016/S0140-6736(02)07750-4',
+  );
+  // 不超过 3 位作者时 GB/T 不加 et al；团体作者原样
+  assert.match(formatReference({ ...r, authors: ['CONSORT Group'] }, 'gbt7714'), /^CONSORT Group\. /);
+  assert.equal(compressPages('962-970'), '962-70');
+  assert.equal(compressPages('1234-1240'), '1234-40');
+  assert.equal(compressPages('e123'), 'e123');
 });

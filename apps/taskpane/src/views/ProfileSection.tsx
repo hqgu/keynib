@@ -6,6 +6,7 @@ import { CopyRegular, DeleteRegular, EditRegular } from '@fluentui/react-icons';
 import { updateSettings, useSettings } from '../state/settings';
 import { t } from '../i18n';
 import { DEFAULT_PROFILE, type DeckProfile } from '../hosts/powerpoint/profile';
+import { Group, useSettingStyles } from './settingsUi';
 
 const useStyles = makeStyles({
   section: { display: 'flex', flexDirection: 'column', gap: '8px' },
@@ -13,9 +14,7 @@ const useStyles = makeStyles({
   row: { display: 'flex', gap: '6px', alignItems: 'center' },
   grid: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' },
   editor: {
-    border: `1px solid ${tokens.colorNeutralStroke2}`,
-    borderRadius: '8px',
-    padding: '10px',
+    padding: '8px 12px 12px',
     display: 'flex',
     flexDirection: 'column',
     gap: '8px',
@@ -24,7 +23,7 @@ const useStyles = makeStyles({
 });
 
 export function ProfileSection() {
-  const s = useStyles();
+  const u = useSettingStyles();
   const settings = useSettings();
   const [editing, setEditing] = useState<string | null>(null);
 
@@ -41,25 +40,25 @@ export function ProfileSection() {
     });
 
   return (
-    <div className={s.section}>
-      <span className={s.h}>{t('演示规范（PowerPoint）')}</span>
-      <Text size={200}>{t('选中的规范会在每轮交给 AI 遵守，并用于"规范检查"。')}</Text>
+    <Group title={t('演示规范')} footnote={t('选中的规范每轮交给 AI 遵守；输入 /规范检查 可检查整套幻灯片。')}>
       <RadioGroup value={settings.activeProfileId ?? ''} onChange={(_, d) => updateSettings({ activeProfileId: d.value || null })}>
-        <Radio value="" label={t('不使用规范')} />
+        <div className={u.srow}>
+          <Radio value="" label={t('不使用规范')} />
+        </div>
         {settings.profiles.map((p) => (
           <div key={p.id}>
-            <div className={s.row}>
+            <div className={u.srow}>
               <Radio value={p.id} label={p.name} />
               <span style={{ flex: 1 }} />
-              <Button size="small" appearance="subtle" icon={<EditRegular />} aria-label={t('编辑')} onClick={() => setEditing(editing === p.id ? null : p.id)} />
-              <Button size="small" appearance="subtle" icon={<CopyRegular />} aria-label={t('复制')} onClick={() => duplicate(p)} />
-              <Button size="small" appearance="subtle" icon={<DeleteRegular />} aria-label={t('删除')} onClick={() => remove(p.id)} />
+              <Button size="small" appearance="transparent" icon={<EditRegular />} aria-label={t('编辑')} onClick={() => setEditing(editing === p.id ? null : p.id)} />
+              <Button size="small" appearance="transparent" icon={<CopyRegular />} aria-label={t('复制')} onClick={() => duplicate(p)} />
+              <Button size="small" appearance="transparent" icon={<DeleteRegular />} aria-label={t('删除')} onClick={() => remove(p.id)} />
             </div>
             {editing === p.id && <ProfileEditor profile={p} onChange={save} />}
           </div>
         ))}
       </RadioGroup>
-    </div>
+    </Group>
   );
 }
 
@@ -103,9 +102,14 @@ function ProfileEditor({ profile: p, onChange }: { profile: DeckProfile; onChang
       <Switch checked={p.sizes.titleBold} onChange={(_, d) => onChange({ ...p, sizes: { ...p.sizes, titleBold: d.checked } })} label={t('标题加粗')} />
       <Switch checked={p.citation.enabled} onChange={(_, d) => onChange({ ...p, citation: { ...p.citation, enabled: d.checked } })} label={t('页脚标注学术短引')} />
       {p.citation.enabled && (
-        <Field label={t('引用格式示例')}>
-          <Input value={p.citation.example} onChange={(_, d) => onChange({ ...p, citation: { ...p.citation, example: d.value } })} />
-        </Field>
+        <div className={s.grid} style={{ gridTemplateColumns: '3fr 1fr' }}>
+          <Field label={t('引用格式示例')}>
+            <Input value={p.citation.example} onChange={(_, d) => onChange({ ...p, citation: { ...p.citation, example: d.value } })} />
+          </Field>
+          <Field label={t('页脚字号')}>
+            <Input type="number" value={String(p.citation.size)} onChange={(_, d) => onChange({ ...p, citation: { ...p.citation, size: num(d.value, 11) } })} />
+          </Field>
+        </div>
       )}
       <Switch checked={p.noReferencesSlide} onChange={(_, d) => onChange({ ...p, noReferencesSlide: d.checked })} label={t('末尾不设参考文献页')} />
       <Field label={t('其他要求（会原样交给 AI）')}>

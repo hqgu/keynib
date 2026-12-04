@@ -5,6 +5,7 @@
 import type { ToolDef } from '@keynib/core';
 import { m, t } from '../../i18n';
 import type { ExcelChangeset } from './changeset';
+import { PALETTES, resolveNumberFormat, type AnalysisProfile } from './profile';
 import { cellCount, colLetter, findErrors, profileColumns, quoteSheet } from './stats';
 
 const json = (v: unknown) => JSON.stringify(v);
@@ -74,7 +75,7 @@ async function writeAndCheck(ctx: Excel.RequestContext, ws: Excel.Worksheet, add
   return { address: range.address, values: range.values, errors, warnings, formulaCells };
 }
 
-export function createExcelTools(getChangeset: () => ExcelChangeset): ToolDef[] {
+export function createExcelTools(getChangeset: () => ExcelChangeset, getProfile: () => AnalysisProfile | null = () => null): ToolDef[] {
   return [
     {
       name: 'get_workbook_summary',
@@ -206,7 +207,7 @@ export function createExcelTools(getChangeset: () => ExcelChangeset): ToolDef[] 
       name: 'format_output',
       label: t('设置格式'),
       permission: 'W',
-      description: '设置结果表中某区域的格式：加粗、数字格式（如 "0.0"、"0.0%"）、背景色、边框。',
+      description: '设置结果表中某区域的格式：加粗、数字格式、背景色、边框。numberFormat 可填 Excel 格式（如 "0.0"、"0.0%"），或预设 "stat"（统计量，按分析规范的小数位）、"pvalue"（P 值，P < 0.001 显示为 "<0.001"）。',
       parameters: {
         type: 'object',
         properties: {
@@ -227,7 +228,8 @@ export function createExcelTools(getChangeset: () => ExcelChangeset): ToolDef[] 
           if (a.numberFormat) {
             r.load('rowCount,columnCount');
             await ctx.sync();
-            r.numberFormat = Array.from({ length: r.rowCount }, () => Array(r.columnCount).fill(a.numberFormat));
+            const fmt = resolveNumberFormat(a.numberFormat, getProfile());
+            r.numberFormat = Array.from({ length: r.rowCount }, () => Array(r.columnCount).fill(fmt));
           }
           if (a.border) {
             for (const e of ['EdgeTop', 'EdgeBottom', 'EdgeLeft', 'EdgeRight', 'InsideHorizontal', 'InsideVertical'] as const) {
@@ -278,6 +280,26 @@ export function createExcelTools(getChangeset: () => ExcelChangeset): ToolDef[] 
           chart.width = 480;
           chart.height = 300;
           await ctx.sync();
+          // 分析规范：图表字体与配色（失败不影响图表本身，如部分新图表类型不支持逐系列上色）
+          const prof = getProfile();
+          if (prof?.enabled) {
+            try {
+              chart.format.font.name = prof.chartFont;
+              const colors = PALETTES[prof.palette];
+              if (colors) {
+                chart.series.load('items');
+                await ctx.sync();
+                chart.series.items.forEach((s, i) => {
+                  const c = colors[i % colors.length];
+                  s.format.fill.setSolidColor(c);
+                  if (/Line|XYScatter/.test(a.type)) s.format.line.color = c;
+                });
+              }
+              await ctx.sync();
+            } catch {
+              /* 保留默认样式 */
+            }
+          }
           return { text: 'ok', summary: `${a.type}：${a.title}` };
         }),
     },

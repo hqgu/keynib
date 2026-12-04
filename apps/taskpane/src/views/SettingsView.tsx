@@ -1,6 +1,6 @@
 // 设置页：厂商列表 → 详情（Key、Base URL、拉取模型、测试连接）；配置码；隐私与安全
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Badge,
   Button,
@@ -41,7 +41,10 @@ import { ProfileSection } from './ProfileSection';
 import { copyText } from '../components/copy';
 import { m, t, type LangSetting } from '../i18n';
 import { CommandSection } from './CommandSection';
+import { AnalysisSection, WritingSection } from './RuleSections';
 import { ProviderLogo } from '../components/ProviderLogo';
+import { currentHost } from '../probes/env';
+import { Group, Row, useSettingStyles } from './settingsUi';
 
 const useStyles = makeStyles({
   shell: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 },
@@ -68,6 +71,7 @@ const useStyles = makeStyles({
   tileName: { fontSize: '12px', fontWeight: 600, textAlign: 'center' },
   tileSub: { fontSize: '10px', color: tokens.colorNeutralForeground3, textAlign: 'center' },
   add: { alignSelf: 'flex-start' },
+  about: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', fontSize: '11px', color: tokens.colorNeutralForeground4, textAlign: 'center', padding: '4px 0 8px' },
   danger: { color: tokens.colorPaletteRedForeground1 },
   section: { display: 'flex', flexDirection: 'column', gap: '8px' },
   h: { fontSize: '13px', fontWeight: 600, color: tokens.colorNeutralForeground2 },
@@ -105,6 +109,7 @@ export function SettingsView({ onOpenDiagnostics, welcome }: { onOpenDiagnostics
   const [detail, setDetail] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('models');
   const [adding, setAdding] = useState(false);
+  const host = currentHost();
 
   if (detail)
     return (
@@ -197,60 +202,14 @@ export function SettingsView({ onOpenDiagnostics, welcome }: { onOpenDiagnostics
 
         {tab === 'commands' && (
           <>
-            <ProfileSection />
+            {host === 'PowerPoint' && <ProfileSection />}
+            {host === 'Word' && <WritingSection />}
+            {host === 'Excel' && <AnalysisSection />}
             <CommandSection />
           </>
         )}
 
-        {tab === 'general' && (
-          <>
-            <div className={s.section}>
-              <span className={s.h}>{m('语言 / Language')}</span>
-              <Select value={settings.language} onChange={(_, d) => updateSettings({ language: d.value as LangSetting })}>
-                <option value="auto">{t('自动（跟随 Office）')}</option>
-                <option value="zh">{m('中文')}</option>
-                <option value="en">English</option>
-              </Select>
-            </div>
-
-            <ConfigCodeSection />
-
-            <div className={s.section}>
-              <span className={s.h}>{t('隐私与安全')}</span>
-              <RadioGroup
-                value={settings.keyStorage}
-                onChange={(_, d) => updateSettings({ keyStorage: d.value as 'local' | 'session' })}
-              >
-                <Radio value="local" label={t('记住在本机（方便；无法防住本机恶意软件）')} />
-                <Radio value="session" label={t('仅本次使用（关闭面板即清除，每次需重新填写）')} />
-              </RadioGroup>
-              <Text size={200}>{t('你的文档内容和 Key 只从本机直接发往你选择的厂商，妙笔没有服务器，也不收集任何数据。')}</Text>
-              <Switch
-                checked={settings.pubmed}
-                onChange={(_, d) => updateSettings({ pubmed: d.checked })}
-                label={t('允许联网核对文献（PubMed）：只发送检索词（作者、期刊、年份、主题词），不发送文档内容')}
-              />
-              <div className={s.row}>
-                <ConfirmButton label={t('清除所有 Key')} onConfirm={clearAllKeys} />
-                <ConfirmButton label={t('清除会话历史')} onConfirm={() => clearSessions()} />
-              </div>
-            </div>
-
-            <div className={s.section}>
-              <span className={s.h}>{t('高级')}</span>
-              <Field label={t('单轮最多步数')}>
-                <Input
-                  type="number"
-                  value={String(settings.maxSteps)}
-                  onChange={(_, d) => updateSettings({ maxSteps: Math.max(1, Math.min(100, Number(d.value) || 25)) })}
-                />
-              </Field>
-              <Link onClick={onOpenDiagnostics}>{t('诊断工具（环境、直连、往返测试）')}</Link>
-              <Text size={200}>{t('妙笔 Keynib v0.1.0（预览版）· MIT 开源')} · build {typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev'}</Text>
-              <Text size={100} className={s.sub}>{t('厂商名称与标志为各自所有者的商标，仅用于标明兼容的服务。')}</Text>
-            </div>
-          </>
-        )}
+        {tab === 'general' && <GeneralTab onOpenDiagnostics={onOpenDiagnostics} />}
       </div>
     </div>
   );
@@ -452,13 +411,13 @@ function ProviderDetail({ id, onBack }: { id: string; onBack: () => void }) {
   );
 }
 
-function ConfigCodeSection() {
+// 配置码：在 PowerPoint / Word / Excel 之间迁移设置（三者存储互不共享）
+function ConfigExport() {
   const s = useStyles();
+  const u = useSettingStyles();
   const [includeKeys, setIncludeKeys] = useState(true);
   const [pass, setPass] = useState('');
   const [code, setCode] = useState('');
-  const [importCode, setImportCode] = useState('');
-  const [importPass, setImportPass] = useState('');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   async function doExport() {
@@ -478,6 +437,26 @@ function ConfigCodeSection() {
     }
   }
 
+  return (
+    <div className={u.panel}>
+      <Switch checked={includeKeys} onChange={(_, d) => setIncludeKeys(d.checked)} label={t('包含 API Key（需设置口令加密）')} />
+      {includeKeys && <Input size="small" type="password" placeholder={t('设置口令（导入时需要）')} value={pass} onChange={(_, d) => setPass(d.value)} />}
+      <Button size="small" appearance="primary" className={u.panelBtn} onClick={doExport} disabled={includeKeys && pass.length < 4}>
+        {t('生成并复制')}
+      </Button>
+      {code && <Textarea readOnly value={code} textarea={{ className: s.code, rows: 3 }} />}
+      {msg && <Text size={200} className={msg.ok ? s.ok : s.err}>{msg.text}</Text>}
+    </div>
+  );
+}
+
+function ConfigImport() {
+  const s = useStyles();
+  const u = useSettingStyles();
+  const [importCode, setImportCode] = useState('');
+  const [importPass, setImportPass] = useState('');
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
   async function doImport() {
     setMsg(null);
     try {
@@ -491,23 +470,88 @@ function ConfigCodeSection() {
   }
 
   return (
-    <div className={s.section}>
-      <span className={s.h}>{t('配置码（在 PowerPoint / Word / Excel 之间同步设置）')}</span>
-      <Switch checked={includeKeys} onChange={(_, d) => setIncludeKeys(d.checked)} label={t('包含 API Key（需设置口令加密）')} />
-      {includeKeys && <Input type="password" placeholder={t('设置口令（导入时需要）')} value={pass} onChange={(_, d) => setPass(d.value)} />}
-      <Button size="small" onClick={doExport} disabled={includeKeys && pass.length < 4}>{t('生成配置码')}</Button>
-      {code && <Textarea readOnly value={code} textarea={{ className: s.code, rows: 3 }} />}
+    <div className={u.panel}>
       <Textarea placeholder={t('粘贴配置码以导入')} value={importCode} onChange={(_, d) => setImportCode(d.value)} textarea={{ className: s.code, rows: 2 }} />
       {configCodeNeedsPassphrase(importCode) && (
-        <Input type="password" placeholder={t('输入口令')} value={importPass} onChange={(_, d) => setImportPass(d.value)} />
+        <Input size="small" type="password" placeholder={t('输入口令')} value={importPass} onChange={(_, d) => setImportPass(d.value)} />
       )}
-      <Button size="small" onClick={doImport} disabled={!importCode.trim()}>{t('导入')}</Button>
-      {msg && (
-        <MessageBar intent={msg.ok ? 'success' : 'error'}>
-          <MessageBarBody>{msg.text}</MessageBarBody>
-        </MessageBar>
-      )}
+      <Button size="small" appearance="primary" className={u.panelBtn} onClick={doImport} disabled={!importCode.trim()}>
+        {t('导入')}
+      </Button>
+      {msg && <Text size={200} className={msg.ok ? s.ok : s.err}>{msg.text}</Text>}
     </div>
+  );
+}
+
+function GeneralTab({ onOpenDiagnostics }: { onOpenDiagnostics: () => void }) {
+  const s = useStyles();
+  const u = useSettingStyles();
+  const settings = useSettings();
+  const [panel, setPanel] = useState<'export' | 'import' | null>(null);
+  const toggle = (p: 'export' | 'import') => setPanel(panel === p ? null : p);
+
+  return (
+    <>
+      <Group title={t('界面')}>
+        <Row
+          label={m('语言 / Language')}
+          control={
+            <Select size="small" className={u.compact} value={settings.language} onChange={(_, d) => updateSettings({ language: d.value as LangSetting })}>
+              <option value="auto">{t('跟随 Office')}</option>
+              <option value="zh">{m('中文')}</option>
+              <option value="en">English</option>
+            </Select>
+          }
+        />
+      </Group>
+
+      <Group title={t('隐私')} footnote={t('文档内容和 Key 只从本机直接发往你选择的服务；妙笔没有服务器，不收集数据。')}>
+        <Row
+          label={t('记住 API Key')}
+          hint={settings.keyStorage === 'local' ? t('保存在本机，下次打开无需重填') : t('仅本次使用，关闭面板即清除')}
+          control={<Switch checked={settings.keyStorage === 'local'} onChange={(_, d) => updateSettings({ keyStorage: d.checked ? 'local' : 'session' })} />}
+        />
+        <Row
+          label={t('联网核对文献（PubMed）')}
+          hint={t('只发送检索词，不发送文档内容')}
+          control={<Switch checked={settings.pubmed} onChange={(_, d) => updateSettings({ pubmed: d.checked })} />}
+        />
+      </Group>
+
+      <Group title={t('在其他 Office 程序中使用')} footnote={t('PowerPoint、Word、Excel 的设置互不共享，用配置码一键迁移。')}>
+        <Row label={t('导出配置码')} onClick={() => toggle('export')} open={panel === 'export'} />
+        {panel === 'export' && <ConfigExport />}
+        <Row label={t('导入配置码')} onClick={() => toggle('import')} open={panel === 'import'} />
+        {panel === 'import' && <ConfigImport />}
+      </Group>
+
+      <Group title={t('数据')}>
+        <Row label={t('清除所有 Key')} control={<ConfirmButton label={t('清除')} onConfirm={clearAllKeys} />} />
+        <Row label={t('清除会话历史')} control={<ConfirmButton label={t('清除')} onConfirm={() => clearSessions()} />} />
+      </Group>
+
+      <Group title={t('高级')}>
+        <Row
+          label={t('单轮最多步数')}
+          hint={t('超过后暂停，回复"继续"可接着做')}
+          control={
+            <Input
+              size="small"
+              type="number"
+              className={u.num}
+              value={String(settings.maxSteps)}
+              onChange={(_, d) => updateSettings({ maxSteps: Math.max(1, Math.min(100, Number(d.value) || 25)) })}
+            />
+          }
+        />
+        <Row label={t('诊断工具')} hint={t('环境、直连、往返测试')} onClick={onOpenDiagnostics} />
+      </Group>
+
+      <div className={s.about}>
+        <span>{t('妙笔 Keynib v0.1.0（预览版）· MIT 开源')} · build {typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev'}</span>
+        <span>{t('厂商名称与标志为各自所有者的商标，仅用于标明兼容的服务。')}</span>
+      </div>
+    </>
   );
 }
 
@@ -518,7 +562,8 @@ function ConfirmButton({ label, onConfirm }: { label: string; onConfirm: () => u
   return (
     <Button
       size="small"
-      appearance={armed ? 'primary' : 'secondary'}
+      appearance={armed ? 'primary' : 'subtle'}
+      style={armed ? undefined : { color: tokens.colorPaletteRedForeground1 }}
       onClick={async () => {
         if (!armed) {
           setArmed(true);
@@ -531,7 +576,7 @@ function ConfirmButton({ label, onConfirm }: { label: string; onConfirm: () => u
         setTimeout(() => setDone(false), 2000);
       }}
     >
-      {done ? t('已清除') : armed ? t('再点一次确认：{label}', { label }) : label}
+      {done ? t('已清除') : armed ? t('再点一次确认') : label}
     </Button>
   );
 }

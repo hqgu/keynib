@@ -175,7 +175,7 @@ function pptToolList(getChangeset: () => PptChangeset, getProfile: () => DeckPro
       name: 'apply_profile',
       label: t('套用规范'),
       permission: 'W',
-      description: '把当前演示规范的字体、标题字号与加粗、最小字号一次性套用到指定页的所有文字（比逐个 format_shape 快）。setBodySize=true 时正文统一为规范正文字号。slides 省略为全部。',
+      description: '把当前演示规范的字体、标题字号与加粗（不加粗时会取消加粗）、最小字号、页脚引用字号一次性套用到指定页的所有文字（比逐个 format_shape 快）。setBodySize=true 时正文统一为规范正文字号。slides 省略为全部。',
       parameters: {
         type: 'object',
         properties: { slides: { type: 'array', items: { type: 'integer' } }, setBodySize: { type: 'boolean' } },
@@ -197,7 +197,7 @@ function pptToolList(getChangeset: () => PptChangeset, getProfile: () => DeckPro
               const font = (await shapeById(ctx, slide, sh.id)).textFrame.textRange.font;
               font.name = f.name;
               if (f.size) font.size = f.size;
-              if (f.bold) font.bold = true;
+              if (f.bold !== undefined) font.bold = f.bold; // 规范为不加粗时也要显式取消加粗
               changed++;
             }
           }

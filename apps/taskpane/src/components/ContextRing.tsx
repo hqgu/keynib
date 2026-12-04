@@ -5,7 +5,7 @@ import { makeStyles, tokens, Tooltip } from '@fluentui/react-components';
 import { t } from '../i18n';
 
 const useStyles = makeStyles({
-  ring: { display: 'inline-flex', alignItems: 'center', cursor: 'default', flexShrink: 0, padding: '2px' },
+  ring: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '28px', height: '28px', cursor: 'default', flexShrink: 0 },
   tip: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', fontSize: '12px', lineHeight: '16px' },
   tipHead: { fontWeight: 600 },
   tipNote: { fontSize: '11px', color: tokens.colorNeutralForeground3 },
