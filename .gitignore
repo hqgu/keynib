@@ -2,3 +2,6 @@ node_modules/
 dist/
 .DS_Store
 *.log
+
+# 视频素材与工作文件（含原片、人像，体积大且含个人影像）
+video/
